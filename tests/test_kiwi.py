@@ -822,3 +822,107 @@ def test_harmless_requests_are_not(text):
     from kiwi.app import needs_read_back
 
     assert not needs_read_back(text)
+
+
+# ---- history and memory
+
+
+@pytest.fixture
+def past(tmp_path):
+    from kiwi.history import History
+
+    return History(tmp_path / "history.db")
+
+
+def test_history_is_saved_and_searchable(past):
+    past.add("you", "open notepad")
+    past.add("kiwi", "Notepad is open, Sir.")
+    assert [m["role"] for m in past.search()] == ["you", "kiwi"]
+    assert [m["text"] for m in past.search("NOTEPAD is")] == ["Notepad is open, Sir."]
+    assert past.search("100%") == []
+
+
+def test_context_has_the_recent_conversation_only(past):
+    past.add("you", "something from last week", ts=1000.0)
+    past.add("you", "play that video", ts=900_000.0)
+    past.add("kiwi", "It is playing, Sir.", ts=900_010.0)
+    text = past.context(now=900_020.0)
+    assert "play that video" in text and "It is playing" in text and "last week" not in text
+
+
+def test_context_stays_small(past):
+    for i in range(200):
+        past.add("you", f"message {i} " + "x" * 500, ts=1000.0 + i)
+    text = past.context(now=1300.0)
+    assert len(text) <= 2000 and "message 199" in text
+
+
+def test_remember_and_forget(past):
+    from kiwi.history import memory_command
+
+    assert "I use Chrome" in memory_command("Remember that I use Chrome.", past)
+    assert past.facts() == ["I use Chrome"]
+    assert "I use Chrome" in past.context()
+    assert "Purged" in memory_command("forget Chrome", past)
+    assert past.facts() == []
+    assert memory_command("open notepad", past) is None
+
+
+def test_memory_reaches_the_model(run_task, monkeypatch):
+    bodies = []
+    original = Model.__init__
+
+    def spy(self, replies):
+        original(self, replies)
+        handler = self.server.RequestHandlerClass
+        post = handler.do_POST
+
+        def do_POST(h):
+            n = int(h.headers["content-length"])
+            body = h.rfile.read(n)
+            bodies.append(body.decode("utf-8", "replace"))
+            real, h.rfile = h.rfile, io.BytesIO(body)
+            try:
+                post(h)
+            finally:
+                h.rfile = real
+
+        handler.do_POST = do_POST
+
+    monkeypatch.setattr(Model, "__init__", spy)
+
+    def arm(runner):
+        runner.memory = "The conversation so far:\nUser: play the Zanzibar documentary"
+
+    run_task(ACT, ["click 320 200", 'done "paused"'], on_make=arm)
+    assert bodies and "Zanzibar documentary" in bodies[0]
+
+
+# ---- changing course
+
+
+def bare_app(tmp_path):
+    import concurrent.futures
+
+    from kiwi.app import App
+
+    a = App.__new__(App)
+    a.lock, a.cancelled, a.correction = threading.Lock(), threading.Event(), None
+    return a, concurrent.futures.Future
+
+
+def test_a_correction_is_handed_to_the_waiting_task(tmp_path):
+    a, Future = bare_app(tmp_path)
+    assert a._take_correction() is None
+    a.correction = Future()
+    assert a._answer_correction("no, the second one")
+    assert a._take_correction() == "no, the second one"
+    assert a.correction is None
+
+
+def test_esc_beats_a_correction(tmp_path):
+    a, Future = bare_app(tmp_path)
+    a.correction = Future()
+    a._answer_correction("no, the second one")
+    a.cancelled.set()
+    assert a._take_correction() is None

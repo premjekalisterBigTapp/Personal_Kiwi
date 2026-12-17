@@ -131,6 +131,12 @@
   body.listening #mic { background: var(--red); box-shadow: 0 0 calc(12px + var(--level) * 30px) var(--red); }
   #send { background: linear-gradient(135deg, #14905a, var(--emerald)); box-shadow: 0 0 16px rgba(47,229,138,.6); }
   body.working #send { opacity: .35; pointer-events: none; }
+  #history .card { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+  #history-list { flex: 1; min-height: 0; overflow-y: auto; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; user-select: text; }
+  #history-list::-webkit-scrollbar { width: 5px; }
+  #history-list::-webkit-scrollbar-thumb { background: rgba(47,229,138,.25); border-radius: 9px; }
+  #history-list .day { align-self: center; font-size: 10px; letter-spacing: .2em; color: var(--muted); margin-top: 6px; }
+  #history-list .msg { animation: none; font-size: 12.5px; }
   .hint { text-align: center; font-size: 10.5px; color: var(--muted); padding-top: 8px; letter-spacing: .04em; }
 
   /* ---- dialogs */
@@ -159,7 +165,10 @@
   <div class="glass">
     <header>
       <div class="brand">KIWI</div>
-      <button type="button" class="voice" id="pip" title="Shrink to a mini window" style="margin-right:6px">
+      <button type="button" class="voice" id="past" title="History" style="margin-right:6px">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg>
+      </button>
+      <button type="button" class="voice" id="pip" title="Shrink to a mini window" style="margin-left:0;margin-right:6px">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><rect x="12" y="11" width="6.5" height="5.5" rx="1" fill="currentColor"/></svg>
       </button>
       <button type="button" class="voice" id="voice" style="margin-left:0" title="Kiwi's voice on / off">
@@ -201,6 +210,15 @@
           <button type="button" tabindex="-1" data-approve="0">Don't</button>
           <button type="button" tabindex="-1" data-approve="1" class="yes">Allow</button>
         </div>
+      </div>
+    </div>
+
+    <div class="veil" id="history">
+      <div class="card">
+        <h2>THE ARCHIVES</h2>
+        <input type="text" id="history-search" placeholder="Search past conversations…" autocomplete="off" style="margin-top:0">
+        <div id="history-list"></div>
+        <div class="actions"><button type="button" id="history-close">Close</button></div>
       </div>
     </div>
 
@@ -278,6 +296,34 @@
   const mic = $("mic");
   mic.onpointerdown = e => { mic.setPointerCapture(e.pointerId); api().mic_down(); };
   mic.onpointerup = mic.onpointercancel = () => api().mic_up();
+
+  let searchSeq = 0;
+  async function loadHistory() {
+    const seq = ++searchSeq;
+    const rows = await api().history($("history-search").value);
+    if (seq !== searchSeq) return;
+    const list = $("history-list");
+    list.textContent = "";
+    let day = "";
+    for (const r of rows) {
+      const d = new Date(r.ts * 1000);
+      const label = d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+      if (label !== day) {
+        day = label;
+        const h = document.createElement("div"); h.className = "day"; h.textContent = label.toUpperCase(); list.appendChild(h);
+      }
+      const el = document.createElement("div");
+      el.className = "msg " + (r.role === "you" ? "you" : "kiwi");
+      el.title = d.toLocaleTimeString();
+      el.textContent = r.text;
+      list.appendChild(el);
+    }
+    if (!rows.length) { const e = document.createElement("div"); e.className = "day"; e.textContent = "NOTHING HERE YET, SIR"; list.appendChild(e); }
+    list.scrollTop = list.scrollHeight;
+  }
+  $("past").onclick = () => { $("history").classList.add("open"); $("history-search").value = ""; loadHistory(); };
+  $("history-close").onclick = () => $("history").classList.remove("open");
+  $("history-search").oninput = loadHistory;
 
   document.querySelectorAll("#confirm button").forEach(b => b.onclick = e => {
     if (e.detail === 0) return;           // keyboard-made click: a stray Enter never approves

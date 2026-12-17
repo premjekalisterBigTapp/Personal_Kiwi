@@ -26,6 +26,7 @@ from freefall.act.windows import WindowsBackend
 from freefall.safety.killswitch import KillSwitch
 
 from . import config, launcher, privacy, single, speak, stuck, usage, voice
+from .history import History, memory_command
 from .brain import Brain
 from .client import ACT, PREVIEW, TaskRunner
 from .hotkey import TalkKey
@@ -211,6 +212,9 @@ class Api:
     def pip(self):
         self._app.enter_pip()
 
+    def history(self, query):
+        return self._app.history.search(str(query or ""))
+
     def ask_reply(self, text):
         self._app.resolve(str(text or "").strip() or None)
 
@@ -227,6 +231,10 @@ class App:
         self.recorder = voice.Recorder()
         self.recording = False
         self.ring = Ring()
+        self.history = History()
+        self.memory = ""  # what the model is told about the past, for the task in hand
+        self.correction: concurrent.futures.Future | None = None  # set while the user is changing course
+        self.done_so_far: list[str] = []
         self.pinned = False  # the user chose the mini window
         self.brain_lock = threading.Lock()
         self.spoke = False  # has Kiwi said something of her own during this task?
@@ -394,6 +402,8 @@ class App:
 
     def say(self, kind: str, text: str) -> None:
         self._js(self.window, "say", (kind, text))
+        if kind in {"kiwi", "you"} and text != GREETING:
+            self.history.add(kind, text)
         if kind == "kiwi":
             self.spoke = True
             self.speaker.say(text, cache=text in STOCK_LINES)
@@ -497,8 +507,13 @@ class App:
             return
         self.cancelled.clear()
         self.speaker.hush()
+        self.memory = self.history.context()  # before this request is added to it
         self.spoke = False
         self.say("you", text)
+        if reply := memory_command(text, self.history):
+            self.busy = False
+            self.say("kiwi", reply)
+            return
         if spoken:  # an answer right away, while the model is still thinking
             self.speaker.say(random.choice(ACK_LINES), cache=True)
         self.js("state", "working")
@@ -510,11 +525,14 @@ class App:
             backend=WindowsBackend() if mode == ACT else None,
             monitor_factory=start_monitor, log_dir=config.DATA_DIR / "runs",
             cursor=cursor_position, before_pointer=self._dodge, on_click=self.ring.pulse, refusal=privacy.refusal,
+            memory=self.memory,
         )
+        self.runner.history = self.done_so_far
         return self.runner
 
     def _stop(self) -> None:
         self.cancelled.set()
+        self._answer_correction(None)
         self.speaker.hush()
         runner = self.runner
         if runner is not None:
@@ -535,9 +553,20 @@ class App:
                 self.pip_js("status", "Taking a closer look…")
                 return stuck.advise(settings.api_key, settings.stuck_model, task, history, reason, grab_detailed())
 
-            outcome = asyncio.run(stuck.run_with_help(
-                text, lambda: self._make_runner(mode), advisor, self.ask, self.say, self.cancelled.is_set
-            ))
+            request = text
+            while True:
+                self.done_so_far = []
+                outcome = asyncio.run(stuck.run_with_help(
+                    request, lambda: self._make_runner(mode), advisor, self.ask, self.say,
+                    lambda: self.cancelled.is_set() or self.correction is not None,
+                ))
+                change = self._take_correction()
+                if not change:
+                    break
+                self.say("you", change)
+                self.speaker.say(random.choice(ACK_LINES), cache=True)
+                self.js("state", "working")
+                request = stuck.retry_text(text, self.done_so_far, "The user interrupted to say", change)
         except Exception as exc:
             self.say("error", f"{type(exc).__name__}: {exc}")
         finally:
@@ -553,24 +582,60 @@ class App:
             if outcome == "done" and not self.spoke:
                 self.say("kiwi", random.choice(DONE_LINES))
 
+    def _take_correction(self) -> str | None:
+        """If the user started talking over the task, wait for what they said."""
+        with self.lock:
+            pending = self.correction
+        if pending is None:
+            return None
+        try:
+            said = pending.result(timeout=60)
+        except concurrent.futures.TimeoutError:
+            said = None
+        with self.lock:
+            self.correction = None
+        return None if self.cancelled.is_set() else said
+
+    def _interrupt_for_correction(self) -> None:
+        runner = self.runner
+        if runner is not None:
+            runner.stop("Listening, Sir")
+
     # ---- voice
 
     def mic_down(self, background: bool = False) -> None:
         with self.lock:
-            if self.busy or self.recording:
+            if self.recording:
                 return
+            changing = self.busy
+            if changing:
+                if self.mode != ACT or self.correction is not None or self.pending is not None:
+                    return
+                self.correction = concurrent.futures.Future()
             self.recording = True
+        if changing:
+            self._interrupt_for_correction()
         self.speaker.hush()  # she stops talking the moment you start
         try:
             self.recorder.start()
         except Exception as exc:
             self.recording = False
+            self._answer_correction(None)
             self.say("error", f"I can't reach the microphone: {exc}")
             return
         self.js("state", "listening")
         if background and self.pip is not None:
             self.pip.show()
         threading.Thread(target=self._meter, daemon=True).start()
+
+    def _answer_correction(self, text: str | None) -> bool:
+        """Hand `text` to a task waiting for a correction. False if none is waiting."""
+        with self.lock:
+            pending = self.correction
+        if pending is None or pending.done():
+            return False
+        pending.set_result(text)
+        return True
 
     def _meter(self) -> None:
         while self.recording:
@@ -586,6 +651,7 @@ class App:
         wav = self.recorder.stop()
         settings = config.load()
         if wav is None or not settings.api_key:
+            self._answer_correction(None)
             self.js("state", "idle")
             self.say("info" if wav is None else "error",
                      "Hold it down while you talk." if wav is None else f"No OpenAI key yet. Paste it into {config.ENV_FILE}.")
@@ -596,10 +662,13 @@ class App:
             try:
                 text = voice.transcribe(wav, settings.api_key, settings.stt_model)
             except Exception as exc:
+                self._answer_correction(None)
                 self.js("state", "idle")
                 self.say("error", str(exc))
                 return
             self.js("state", "idle")
+            if self._answer_correction(text or None):
+                return
             if text:
                 self.heard(text)
             else:

@@ -110,8 +110,9 @@ class TaskRunner:
         before_pointer: Callable[[list[tuple[float, float]]], None] = lambda points: None,
         on_click: Callable[[float, float], None] = lambda x, y: None,
         refusal: Callable[[tuple[float, float] | None], str | None] = lambda point: None,
+        memory: str = "",
     ):
-        self.refusal = refusal
+        self.refusal, self.memory = refusal, memory
         self.url, self.token, self.mode = url, token, mode
         self.cursor, self.before_pointer, self.on_click = cursor, before_pointer, on_click
         self.log_dir, self.launch = log_dir, launch
@@ -489,6 +490,8 @@ class TaskRunner:
                 tasks = [asyncio.create_task(c) for c in (self.reader(), self.capture_loop(), self.worker())]
                 async with asyncio.timeout(15):
                     await self.first_frame.wait()
+                if self.memory:
+                    await self.send("memory.set", {"text": self.memory[:2000]})
                 await self.send("input.text.append", {"text": text, "replay": True} if replay else {"text": text})
                 done = asyncio.create_task(self.finished.wait())
                 tasks.append(done)
