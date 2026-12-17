@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from . import catalog, config, docgen, knowledge, llm, usage, verify
+from . import catalog, config, consent, docgen, knowledge, llm, usage, verify
 
 FAST_MODEL = "gpt-6-luna"
 
@@ -221,6 +221,8 @@ def cite(passages: list[knowledge.Passage], numbers: list[int]) -> list[dict]:
 
 def answer(role: catalog.Role, text: str, memory: str = "", tools=None) -> Reply:
     passages = knowledge.search(role.name, text, k=8)
+    if passages or (tools and tools.available(role.name)):
+        consent.require("documents")  # document text or connector data is about to be sent
     grounded = role.grounded
     rules = (
         "Use ONLY the numbered sources below for facts. Cite the numbers you used in `sources`. "
@@ -280,6 +282,8 @@ def gather(role: str, request: str) -> tuple[list[knowledge.Passage], str]:
 def generate(role: catalog.Role, skill: catalog.Skill, request: str, memory: str = "",
              previous: dict | None = None, feedback: str = "", parent: int | None = None) -> Reply:
     passages, named = gather(role.name, request)
+    if passages or named:
+        consent.require("documents")
     instructions = (
         f"{skill.instructions}\n\nYou are Kiwi, working as: {role.title}.\n{role.instructions}\n\n"
         "General rules: facts only from the request and the sources below; never invent names, figures, dates, "
@@ -477,6 +481,8 @@ class Suite:
             if kind == "document":
                 return generate(role, self.skills[skill], text, memory)
             return answer(role, text, memory, self.tools)
+        except consent.ConsentRequired:
+            raise  # the app turns this into a button
         except (llm.LLMError, usage.LimitReached) as exc:
             return Reply("error", str(exc))
         finally:

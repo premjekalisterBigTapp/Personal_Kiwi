@@ -25,7 +25,7 @@ from freefall.act.interrupt import UserInputMonitor
 from freefall.act.windows import WindowsBackend
 from freefall.safety.killswitch import KillSwitch
 
-from . import config, controls, launcher, privacy, routines, single, speak, stuck, suite, usage, voice, wake
+from . import config, consent, controls, cycles, launcher, privacy, routines, single, speak, stuck, suite, usage, voice, wake
 from .assistant import Assistant
 from .mcp_client import Connectors
 from .history import History, memory_command
@@ -232,6 +232,12 @@ class Api:
 
     def set_knowledge_role(self, name):
         self._app.set_knowledge_role(str(name))
+
+    def grant(self, kind):
+        return self._app.grant(str(kind))
+
+    def set_permission(self, kind, allowed):
+        self._app.set_permission(str(kind), allowed is True)
 
     def feedback(self, work_id, good, note=""):
         return suite.rate(int(work_id), good is True, str(note or ""))
@@ -585,10 +591,13 @@ class App:
         if tab == "knowledge":
             role = self.knowledge_role or self.role
             return {"role": role, "roles": [{"name": r.name, "title": r.title} for r in self.suite.roles.values()],
+                    "permissions": consent.status(),
                     "folders": knowledge.folders(role), "documents": knowledge.documents(role),
                     "lessons": suite.all_lessons(role), "connectors": self.connectors.status()}
         if tab == "llmops":
             return self._llmops()
+        if tab == "cycles":
+            return cycles.snapshot()
         return None
 
     def _llmops(self) -> dict:
@@ -691,6 +700,31 @@ class App:
 
     def _confirm_sync(self, summary: str) -> bool:
         return asyncio.run(self.confirm(summary, 120))
+
+    def _ask_permission(self, kind: str, request: str) -> None:
+        """Explain what needs allowing, with a button that allows it and carries on with the same request."""
+        from .consent import KINDS
+
+        self.pending_request = request
+        what = KINDS.get(kind, kind)
+        self.say("kiwi", f"I need your permission before I send {what} to an AI, Sir. Nothing has been sent yet. "
+                         "You can take this back at any time in Workspace > Knowledge.",
+                 {"action": "grant", "kind": kind})
+
+    def grant(self, kind: str) -> bool:
+        consent.grant(kind)
+        self.say("info", f"Allowed, Sir. You can take it back in Workspace > Knowledge.")
+        request = getattr(self, "pending_request", "")
+        if request:
+            self.pending_request = ""
+            self.submit(request)
+        return True
+
+    def permissions(self) -> dict:
+        return consent.status()
+
+    def set_permission(self, kind: str, allowed: bool) -> None:
+        (consent.grant if allowed else consent.revoke)(kind)
 
     def _show_reply(self, reply) -> None:
         meta = {"id": reply.id, "sources": reply.sources, "warnings": reply.warnings, "document": reply.document}
@@ -854,6 +888,8 @@ class App:
                     self.say("info", f"Working on it with the {skill.replace('-', ' ')} skill…")
                 reply = self.suite.handle(role, text, kind, skill, self.memory)
                 self._show_reply(reply)
+            except consent.ConsentRequired as exc:
+                self._ask_permission(exc.kind, text)
             except Exception as exc:
                 self.say("error", f"{type(exc).__name__}: {exc}")
             finally:
@@ -892,6 +928,8 @@ class App:
                 self.speaker.say(random.choice(ACK_LINES), cache=True)
                 self.js("state", "working")
                 request = stuck.retry_text(text, self.done_so_far, "The user interrupted to say", change)
+        except consent.ConsentRequired as exc:
+            self._ask_permission(exc.kind, text)
         except Exception as exc:
             self.say("error", f"{type(exc).__name__}: {exc}")
         finally:
@@ -992,6 +1030,8 @@ class App:
             took = time.monotonic() - t0
             self.say("kiwi", f"Routine {routine['name']} done, Sir: {done} of {len(rows)} run(s) in {took:.0f} seconds, "
                              + ("with no AI calls." if ai_calls == 0 else f"with {ai_calls} AI call(s) to fix a changed step."))
+        except consent.ConsentRequired as exc:
+            self._ask_permission(exc.kind, f"run routine {routine['name']}" + (f" for each row in {data}" if data else ""))
         except Exception as exc:
             self.say("error", f"{type(exc).__name__}: {exc}")
         finally:

@@ -25,6 +25,10 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setenv("KIWI_USAGE_DB", str(tmp_path / "usage.db"))
     monkeypatch.setenv("KIWI_BLOCKED_APPS", privacy.DEFAULT_BLOCKED)
     monkeypatch.setenv("KIWI_DAILY_LIMIT", "500")
+    from kiwi import consent
+
+    consent.grant("screen")  # tests use fake screens and fake models; the permission rules have their own tests
+    consent.grant("documents")
 
 
 class Model:

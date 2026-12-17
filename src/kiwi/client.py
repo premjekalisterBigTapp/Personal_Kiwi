@@ -30,7 +30,7 @@ from freefall.commands import Command, parse_line
 from freefall.safety.killswitch import KillSwitch
 from freefall.server import OWNER_APP_ROLE, OWNER_BRAIN_ROLE, owner_proof
 
-from . import controls, launcher, privacy, routines, stuck
+from . import consent, controls, cycles, launcher, privacy, routines, stuck
 
 PREVIEW = "dry-run"
 ACT = "drive"
@@ -186,6 +186,7 @@ class TaskRunner:
         # Preview: what the model wanted to do. Once there is anything here, its
         # own "it's done" replies are untrue and Kiwi says this instead.
         self.pretended: list[str] = []
+        self.trace: cycles.Trace | None = None  # the Cycles view's record of this task
 
     def end(self, outcome: str, reason: str | None = None) -> None:
         """The first ending wins."""
@@ -383,7 +384,10 @@ class TaskRunner:
             before = None
             if self.mode == ACT and self.frames:
                 before = stuck.fingerprint(next(reversed(self.frames.values())).jpeg)
+            step = self.trace.start_step(wire["line"], wire["line"].split(" ", 1)[0]) if self.trace else None
             res = await self.run_line(wire)
+            if step is not None:
+                self.trace.finish_step(step, res["ok"], res.get("error"))
             if res["ok"] and not wire["line"].startswith(("done", "wait", "say", "note")):
                 self.history.append(wire["line"])
             self.record("command", line=wire.get("line"), ok=res["ok"], error=res.get("error"))
@@ -436,6 +440,8 @@ class TaskRunner:
         if kind in {"say", "error", "task.updated", "confirm.request", "computer.safety.finished"}:
             self.record(kind, **{k: v for k, v in d.items() if k != "routine"})
         if kind == "computer.commands":
+            if self.trace:
+                self.trace.new_cycle()
             for wire in d["cmds"]:
                 what = would(wire["line"]) if self.mode == PREVIEW else None
                 if what and what not in self.pretended:
@@ -446,9 +452,13 @@ class TaskRunner:
             if not self.kill.stopped:
                 approved = await self.confirm(d["summary"], float(d.get("countdown_s", 60)))
             self.denied = self.denied or not approved
+            if self.trace:
+                self.trace.note("confirm", d["summary"]).answer = "approved" if approved else "declined"
             await self.send("confirm.reply", {"confirm_id": d["confirm_id"], "approved": bool(approved)})
         elif kind == "say":
             text = d["text"]
+            if self.trace:
+                self.trace.note("say", text)
             if self.mode == ACT and text.lstrip().upper().startswith("STUCK"):
                 self.end("stuck", text.lstrip()[5:].lstrip(" :") or "I am not sure what to do")
             elif text != self.last_said and not self.pretended:
@@ -461,6 +471,8 @@ class TaskRunner:
                 self.record("limit", message=message)
                 return
             self.last_error = message
+            if self.trace:
+                self.trace.note("error", message)
             self.say("error", self.last_error)
             if d.get("code") in {"missing_key", "dry_run_only"} or "Model call failed" in self.last_error:
                 self.end("fatal")
@@ -526,6 +538,7 @@ class TaskRunner:
         self.session = d["session"]
 
     async def run(self, text: str, replay: bool = False) -> None:
+        consent.require("screen")  # nothing is captured or sent before the owner allows it
         self.loop = asyncio.get_running_loop()
         if self.mode == ACT:
             if self.monitor_factory is None:
@@ -541,6 +554,7 @@ class TaskRunner:
             name = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2) + ".jsonl"
             self.log_file = open(self.log_dir / name, "w", encoding="utf-8")
             self.record("task", text=text, mode=self.mode)
+        self.trace = cycles.start(text, self.mode)
         try:
             async with connect(self.url, max_size=8 << 20, proxy=None) as ws:
                 self.ws = ws
@@ -577,6 +591,8 @@ class TaskRunner:
                 self.executor.release_all()
             if self.monitor is not None:
                 self.monitor.stop()
+            if self.trace is not None:
+                self.trace.finish(self.outcome or "ended")
             if self.log_file is not None:
                 self.log_file.close()
                 self.log_file = None

@@ -111,6 +111,19 @@ Changes made inside vendored Freefall (`src/freefall/`): Kiwi persona + Windows 
 - Daily cap on OpenAI calls (`KIWI_DAILY_LIMIT`, default 500). Screenshots and requests go to OpenAI; everything
   else (history, knowledge index, routines, logs) stays on the laptop.
 
+### Standing rules from the owner (binding, Dec 2026)
+
+- **The default AI is OpenAI (GPT).** Claude is used only when the owner asks for Claude in that request, and only
+  after "claude" is allowed. No other provider (Gemini, local, etc.) is used unless the owner asks for it.
+- **Never send screen or document data to any AI without prior permission.** Permission is per kind (`screen`,
+  `documents`, `claude`), stored in `data/consent.json`, default off, revocable any time. Enforced in code by
+  `src/kiwi/consent.py`: `TaskRunner.run` (screen), `stuck.advise` (screenshot), `suite.answer`/`generate` (document
+  text, connector data). When missing, Kiwi asks in the chat with an Allow button and sends nothing.
+- Routing a request (the short text of the request, no screen or document content) uses GPT and needs no extra
+  permission. Speech-to-text sends only what the owner just said. Both are OpenAI.
+- A Claude bridge (Claude -> Kiwi MCP, or Kiwi -> Claude models) must go through `consent.require_provider` and the
+  `documents`/`screen` permissions before any data is sent. Not built yet; the owner said Claude "needs to be allowed first".
+
 ## 6. What was tested for real (evidence)
 
 - YouTube search and "play The Ultimate Beginner's Guide to Claude AI": works (22-28 s).

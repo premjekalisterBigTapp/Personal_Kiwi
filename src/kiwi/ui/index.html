@@ -457,6 +457,13 @@
       d.appendChild(chip("Review", () => openWs("review")));
       el.appendChild(d);
     }
+    if (meta.action === "grant") {
+      const d = node("div", "inline doc");
+      const b = chip("Allow " + (meta.kind === "screen" ? "screen" : meta.kind === "documents" ? "documents" : meta.kind), async () => {
+        const msg = await api().grant(meta.kind); d.remove();
+      }, "gold");
+      d.appendChild(b); el.appendChild(d);
+    }
     if (meta.action === "save_routine") {
       const d = node("div", "inline doc");
       const inp = node("input"); inp.placeholder = "Name it, e.g. invoice entry";
@@ -570,6 +577,15 @@
     box.appendChild(top);
     k.folders.forEach(f => { const it = node("div", "item"); it.appendChild(node("div", "meta", f)); const r = node("div", "row"); r.appendChild(chip("Remove", async () => { await api().remove_folder(f); showTab("knowledge"); })); it.appendChild(r); box.appendChild(it); });
     box.appendChild(node("div", "meta", `${k.documents.length} documents indexed on this computer: ` + k.documents.slice(0, 40).map(d => d.title).join(" · ")));
+    box.appendChild(node("div", "section", "PERMISSIONS: NOTHING LEAVES THIS COMPUTER UNLESS ALLOWED"));
+    Object.entries(k.permissions || {}).forEach(([kind, p]) => {
+      const it = node("div", "item");
+      it.appendChild(node("div", "", (p.allowed ? "Allowed: " : "Not allowed: ") + p.label));
+      const r = node("div", "row");
+      r.appendChild(chip(p.allowed ? "Take back" : "Allow", async () => { await api().set_permission(kind, !p.allowed); showTab("knowledge"); }, p.allowed ? "" : "gold"));
+      it.appendChild(r); box.appendChild(it);
+    });
+    box.appendChild(node("div", "meta", "Default AI is OpenAI (GPT). Claude is never used unless you ask for it in a request and allow it."));
     box.appendChild(node("div", "section", "WHAT KIWI HAS LEARNED IN THIS ROLE"));
     box.appendChild(node("div", "meta", "You don't pick a role to talk to Kiwi: she works it out from what you ask."));
     if (!k.lessons.length) box.appendChild(node("div", "meta", "Nothing yet. Use 👎 on an answer, or ask for changes in Review."));

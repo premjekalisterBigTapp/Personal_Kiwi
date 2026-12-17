@@ -94,6 +94,9 @@ and never suggest sending, deleting, buying or entering credentials unless the u
 
 
 def advise(api_key: str, model: str, task: str, history: list[str], reason: str, screenshot: bytes) -> str:
+    from .consent import require
+
+    require("screen")  # the screenshot is about to leave the computer
     done = "\n".join(history[-15:]) or "(nothing yet)"
     usage.count()
     res = httpx.post(

@@ -17,6 +17,9 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
     monkeypatch.setenv("KIWI_USAGE_DB", str(tmp_path / "usage.db"))
     monkeypatch.setenv("KIWI_DAILY_LIMIT", "500")
+    from kiwi import consent
+
+    consent.grant("documents")  # the permission rules themselves are tested in test_consent_*
 
 
 # ---- roles and skills
@@ -530,3 +533,100 @@ def test_reads_are_capped(book):
 
     with pytest.raises(excel.ExcelError, match="more than"):
         excel.read(str(book), "A1:ZZ9999", "Ledger")
+
+
+# ---- permission before anything leaves the computer
+
+
+def test_nothing_is_sent_about_documents_without_permission(monkeypatch, library):
+    from kiwi import consent
+
+    knowledge.index("rm-companion")
+    consent.revoke("documents")
+    sent = []
+    monkeypatch.setattr(llm, "structured", lambda *a, **k: sent.append(a) or {"answer": "x", "sources": [1], "found": True})
+    with pytest.raises(consent.ConsentRequired) as exc:
+        suite.answer(catalog.load_roles()["rm-companion"], "gold loan rate?")
+    assert exc.value.kind == "documents" and sent == []
+
+
+def test_a_document_is_not_drafted_without_permission(monkeypatch, library):
+    from kiwi import consent
+
+    knowledge.index("rm-companion")
+    consent.revoke("documents")
+    monkeypatch.setattr(llm, "structured", lambda *a, **k: pytest.fail("must not be called"))
+    with pytest.raises(consent.ConsentRequired):
+        suite.generate(catalog.load_roles()["rm-companion"], catalog.load_skills()["rm-brief"], "brief for the gold loan note")
+
+
+def test_questions_with_no_document_text_need_no_document_permission(monkeypatch, tmp_path):
+    from kiwi import consent
+
+    consent.revoke("documents")
+    monkeypatch.setattr(llm, "structured", lambda *a, **k: {"answer": "Paris.", "sources": [], "found": False})
+    assert suite.answer(catalog.load_roles()["general"], "capital of France?").text == "Paris."
+
+
+def test_a_screen_task_captures_nothing_without_permission(monkeypatch):
+    from kiwi import consent
+    from kiwi.client import TaskRunner
+
+    consent.revoke("screen")
+    grabbed = []
+    runner = TaskRunner("ws://127.0.0.1:9/v1/session", "t", "dry-run", lambda *a: None, None,
+                        grab=lambda: grabbed.append(1) or pytest.fail("must not capture"))
+    with pytest.raises(consent.ConsentRequired) as exc:
+        asyncio.run(runner.run("open notepad"))
+    assert exc.value.kind == "screen" and grabbed == []
+
+
+def test_stuck_mode_sends_no_screenshot_without_permission(monkeypatch):
+    from kiwi import consent, stuck
+
+    consent.revoke("screen")
+    monkeypatch.setattr(stuck.httpx, "post", lambda *a, **k: pytest.fail("must not be called"))
+    with pytest.raises(consent.ConsentRequired):
+        stuck.advise("sk-test", "gpt-6.3-astra", "task", [], "stuck", b"jpeg")
+
+
+def test_permissions_are_stored_and_can_be_taken_back():
+    from kiwi import consent
+
+    assert consent.status()["screen"]["allowed"] is False  # default: nothing allowed
+    consent.grant("screen")
+    assert consent.granted("screen")
+    consent.revoke("screen")
+    assert not consent.granted("screen")
+    with pytest.raises(ValueError):
+        consent.grant("everything")
+
+
+@pytest.mark.parametrize("provider", ["openai:gpt-6.1-terra", "openai-compatible:local"])
+def test_gpt_is_the_default(provider):
+    from kiwi import consent
+
+    consent.require_provider(provider, asked_for_by_user=False)
+
+
+def test_claude_is_refused_unless_asked_for_and_allowed(monkeypatch):
+    from kiwi import consent
+
+    with pytest.raises(consent.ConsentRequired):
+        consent.require_provider("anthropic:claude-opus-5-5", asked_for_by_user=False)
+    with pytest.raises(consent.ConsentRequired):
+        consent.require_provider("anthropic:claude-opus-5-5", asked_for_by_user=True)  # asked, but not allowed yet
+    consent.grant("claude")
+    consent.require_provider("anthropic:claude-opus-5-5", asked_for_by_user=True)
+    with pytest.raises(consent.ConsentRequired):
+        consent.require_provider("anthropic:claude-opus-5-5", asked_for_by_user=False)  # allowed, but not asked
+
+
+def test_other_providers_are_refused_unless_asked_for():
+    from kiwi import consent
+
+    with pytest.raises(PermissionError):
+        consent.require_provider("ollama:qwen3.5:9b", asked_for_by_user=False)  # local is still an AI
+    with pytest.raises(PermissionError):
+        consent.require_provider("gemini:gemini-3.5-flash-lite", asked_for_by_user=False)
+    consent.require_provider("gemini:gemini-3.5-flash-lite", asked_for_by_user=True)
