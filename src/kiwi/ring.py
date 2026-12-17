@@ -67,6 +67,7 @@ def main() -> None:
             if t >= 1:
                 started = None
                 root.attributes("-alpha", 0.0)
+                root.geometry("+-20000+-20000")  # out of the way, so nothing reads it as the thing under the cursor
             else:
                 r = (10 + (size / 2 - 14) * (1 - (1 - t) ** 3))
                 c.coords(ring, size / 2 - r, size / 2 - r, size / 2 + r, size / 2 + r)

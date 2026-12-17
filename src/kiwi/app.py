@@ -25,8 +25,9 @@ from freefall.act.interrupt import UserInputMonitor
 from freefall.act.windows import WindowsBackend
 from freefall.safety.killswitch import KillSwitch
 
-from . import config, controls, launcher, privacy, single, speak, stuck, usage, voice, wake
+from . import config, controls, launcher, privacy, routines, single, speak, stuck, suite, usage, voice, wake
 from .assistant import Assistant
+from .mcp_client import Connectors
 from .history import History, memory_command
 from .brain import Brain
 from .client import ACT, PREVIEW, TaskRunner, front_window_rect, pick_monitor
@@ -35,6 +36,7 @@ from .hotkey import TalkKey
 UI_FILE = Path(__file__).parent / "ui" / "index.html"
 PIP_FILE = UI_FILE.with_name("pip.html")
 POSITION_FILE = config.DATA_DIR / "window.json"
+ROLE_FILE = config.DATA_DIR / "role.txt"
 
 GREETING = "I am Kiwi, Sir. Speak your will, or write it."
 ACK_LINES = ("On it, Sir.", "At once, Sir.", "Consider it seized, Sir.")
@@ -72,6 +74,11 @@ def clear_of(points, size: tuple[int, int], screen: tuple[int, int], at: tuple[i
     sw, sh = screen
     corners = [(sw - w - 20, 60), (sw - w - 20, sh - h - 90), (20, sh - h - 90), (20, 60)]
     return next((c for c in corners if not covers(*c)), None)
+
+
+def virtual_screen() -> tuple[int, int, int, int]:
+    m = ctypes.windll.user32.GetSystemMetrics
+    return m(76), m(77), m(78), m(79)
 
 
 def cursor_position() -> tuple[int, int] | None:
@@ -219,6 +226,57 @@ class Api:
     def history(self, query):
         return self._app.history.search(str(query or ""))
 
+    # ---- the suite
+    def roles(self):
+        return self._app.roles_info()
+
+    def set_role(self, name):
+        self._app.set_role(str(name))
+
+    def feedback(self, work_id, good, note=""):
+        return suite.rate(int(work_id), good is True, str(note or ""))
+
+    def save_routine(self, name):
+        return self._app.save_routine(str(name))
+
+    def workspace(self, tab):
+        return self._app.workspace(str(tab))
+
+    def review_action(self, work_id, action, note=""):
+        return self._app.review_action(int(work_id), str(action), str(note or ""))
+
+    def open_path(self, path):
+        return self._app.open_known(str(path))
+
+    def add_task(self, request, due_iso, repeat):
+        return self._app.add_task(str(request), str(due_iso), str(repeat))
+
+    def delete_task(self, task_id):
+        suite.delete_task(int(task_id))
+
+    def run_routine(self, name, data_path=""):
+        self._app.submit(f"run routine {name}" + (f" for each row in {data_path}" if data_path else ""))
+
+    def delete_routine(self, name):
+        routines.delete(str(name))
+
+    def pick_file(self):
+        return self._app.pick("file")
+
+    def add_folder(self):
+        return self._app.add_knowledge_folder()
+
+    def remove_folder(self, path):
+        from . import knowledge
+
+        knowledge.remove_folder(self._app.role, str(path))
+
+    def reindex(self):
+        return self._app.reindex()
+
+    def delete_lesson(self, lesson_id):
+        suite.delete_lesson(int(lesson_id))
+
     def ask_reply(self, text):
         self._app.resolve(str(text or "").strip() or None)
 
@@ -236,6 +294,11 @@ class App:
         self.recording = False
         self.ring = Ring()
         self.history = History()
+        self.connectors = Connectors(confirm=self._confirm_sync)
+        self.suite = suite.Suite(tools=self.connectors)
+        self.role = self._saved_role()
+        self.recorded_all: list = []
+        self.last_recording: tuple | None = None
         self.assistant = Assistant()
         self.closed = threading.Event()
         self.speaking = False
@@ -440,13 +503,17 @@ class App:
                 if not self.pinned:
                     self.show_full()
                 self.say("kiwi", line)
+            try:
+                self.suite.run_due_tasks(lambda line: self.say("kiwi", line))
+            except Exception as exc:
+                self.say("error", f"Scheduled work failed: {exc}")
 
     def _speech_level(self, level: float) -> None:
         if not self.recording:
             self.js("level", round(level, 2))
 
-    def say(self, kind: str, text: str) -> None:
-        self._js(self.window, "say", (kind, text))
+    def say(self, kind: str, text: str, meta: dict | None = None) -> None:
+        self._js(self.window, "say", (kind, text, meta or {}))
         if kind in {"kiwi", "you"} and text != GREETING:
             self.history.add(kind, text)
         if kind == "kiwi":
@@ -473,6 +540,132 @@ class App:
             self.talk_key = TalkKey(lambda: self.mic_down(background=True), self.mic_up).start()
             if self.talk_key.error:
                 self.js("hint", self.talk_key.error)
+
+    # ---- roles and the workspace
+
+    def _saved_role(self) -> str:
+        try:
+            name = ROLE_FILE.read_text(encoding="utf-8").strip()
+        except OSError:
+            name = ""
+        return name if name in self.suite.roles else "general"
+
+    def roles_info(self) -> dict:
+        self.suite.reload()
+        return {"current": self.role, "roles": [
+            {"name": r.name, "title": r.title, "description": r.description, "skills": list(r.skills),
+             "grounded": r.grounded} for r in self.suite.roles.values()]}
+
+    def set_role(self, name: str) -> None:
+        if name in self.suite.roles and name != self.role:
+            self.role = name
+            config.DATA_DIR.mkdir(exist_ok=True)
+            ROLE_FILE.write_text(name, encoding="utf-8")
+            r = self.suite.roles[name]
+            self.say("info", f"Now working as {r.title}. {r.description}")
+
+    def workspace(self, tab: str):
+        from . import knowledge
+
+        if tab == "review":
+            return suite.review_list()
+        if tab == "tasks":
+            return suite.task_list()
+        if tab == "routines":
+            return routines.all_routines()
+        if tab == "knowledge":
+            return {"role": self.role, "folders": knowledge.folders(self.role), "documents": knowledge.documents(self.role),
+                    "lessons": suite.all_lessons(self.role), "connectors": self.connectors.status()}
+        if tab == "usage":
+            return usage.summary()
+        return None
+
+    def review_action(self, work_id: int, action: str, note: str):
+        if action in {"approved", "rejected"}:
+            suite.set_status(work_id, action)
+            if note.strip():
+                suite.rate(work_id, action == "approved", note)
+            return True
+        if action == "revise" and note.strip():
+            threading.Thread(target=self._revise, args=(work_id, note), daemon=True).start()
+            return True
+        return False
+
+    def _revise(self, work_id: int, note: str) -> None:
+        self.say("you", f"Revise: {note}")
+        self.js("state", "working")
+        try:
+            reply = self.suite.revise(work_id, note, self.history.context())
+        finally:
+            self.js("state", "idle")
+        self._show_reply(reply)
+
+    def open_known(self, path: str) -> bool:
+        """Open a file Kiwi made or indexed, never an arbitrary path from the page."""
+        from . import knowledge
+
+        known = {w["path"] for w in suite.review_list(limit=500)} | {d["path"] for d in knowledge.documents(self.role)}
+        p = Path(path)
+        if path in known and p.exists():
+            suite.open_path(path)
+            return True
+        if p.is_dir() and any(k.startswith(str(p)) for k in known):
+            suite.open_path(path)
+            return True
+        return False
+
+    def add_task(self, request: str, due_iso: str, repeat: str):
+        import datetime as dt
+
+        due = dt.datetime.fromisoformat(due_iso).astimezone().timestamp()
+        suite.add_task(self.role, request.strip(), due, repeat)
+        return True
+
+    def pick(self, what: str):
+        kind = getattr(getattr(webview, "FileDialog", None), "FOLDER" if what == "folder" else "OPEN", None)
+        if kind is None:
+            kind = webview.FOLDER_DIALOG if what == "folder" else webview.OPEN_DIALOG
+        got = self.window.create_file_dialog(kind)
+        return got[0] if got else ""
+
+    def add_knowledge_folder(self):
+        from . import knowledge
+
+        folder = self.pick("folder")
+        if not folder:
+            return None
+        knowledge.add_folder(self.role, folder)
+        return self.reindex()
+
+    def reindex(self):
+        from . import knowledge
+
+        counts = knowledge.index(self.role)
+        self.say("info", f"Knowledge for {self.suite.role(self.role).title}: {counts['indexed']} files read, "
+                         f"{counts['unchanged']} unchanged" + (f", {counts['failed']} could not be read" if counts["failed"] else "") + ".")
+        return counts
+
+    def _confirm_sync(self, summary: str) -> bool:
+        return asyncio.run(self.confirm(summary, 120))
+
+    def _show_reply(self, reply) -> None:
+        meta = {"id": reply.id, "sources": reply.sources, "warnings": reply.warnings, "document": reply.document}
+        kind = "error" if reply.kind == "error" else "kiwi"
+        self.say(kind, reply.text, meta)
+
+    def save_routine(self, name: str):
+        if not self.last_recording:
+            return "Nothing to save, Sir."
+        role, request, steps = self.last_recording
+        try:
+            saved = routines.save(name, role, request, steps)
+        except ValueError as exc:
+            return str(exc)
+        self.last_recording = None
+        inputs = ", ".join(i["name"] for i in saved["inputs"]) or "none"
+        self.say("kiwi", f"Routine saved, Sir: {saved['name']}. {len(saved['steps'])} steps; inputs: {inputs}. "
+                         f"Say \"run routine {saved['name']}\" and it runs without AI.")
+        return True
 
     def _warm_up(self) -> None:
         """The slow first-use steps, done while the user is still reading the greeting.
@@ -558,7 +751,7 @@ class App:
         self.memory = self.history.context()  # before this request is added to it
         self.spoke = False
         self.say("you", text)
-        if reply := memory_command(text, self.history) or self.assistant.answer(text):
+        if reply := memory_command(text, self.history) or self.assistant.answer(text) or self._schedule(text):
             self.busy = False
             self.say("kiwi", reply)
             return
@@ -567,15 +760,28 @@ class App:
         self.js("state", "working")
         threading.Thread(target=self._work, args=(settings, text, self.mode), daemon=True).start()
 
+    def _schedule(self, text: str) -> str | None:
+        import datetime as dt
+
+        parsed = suite.parse_schedule(text, dt.datetime.now().astimezone())
+        if not parsed:
+            return None
+        due, repeat, what = parsed
+        suite.add_task(self.role, what, due.timestamp(), repeat)
+        return (f"Added to the five-year plan, Sir: {what}, {repeat}, next on "
+                f"{due.strftime('%a %d %b at %I:%M %p').replace(' 0', ' ')}. It's under Workspace > Tasks.")
+
     def _make_runner(self, mode: str) -> TaskRunner:
         self.runner = TaskRunner(
             url=self.brain.url, token=self.brain.token, mode=mode, say=self.say, confirm=self.confirm,
             backend=WindowsBackend() if mode == ACT else None,
             monitor_factory=start_monitor, log_dir=config.DATA_DIR / "runs",
             cursor=cursor_position, before_pointer=self._dodge, on_click=self.ring.pulse, refusal=privacy.refusal,
-            memory=self.memory, read_controls=controls.read,
+            memory=self.memory + suite.lessons_block(self.role), read_controls=controls.read,
+            describe_point=controls.at, describe_focus=controls.focused,
         )
         self.runner.history = self.done_so_far
+        self.runner.recorded = self.recorded_all
         return self.runner
 
     def _stop(self) -> None:
@@ -587,7 +793,30 @@ class App:
             runner.stop("Esc pressed twice")
 
     def _work(self, settings: config.Settings, text: str, mode: str) -> None:
+        role = self.role
+        try:
+            kind, skill = self.suite.route(role, text)
+        except Exception:
+            kind, skill = "screen", ""
+        if kind == "routine":
+            return self._routine_work(text, mode)
+        if kind in {"answer", "document"}:
+            try:
+                if kind == "document":
+                    self.say("info", f"Working on it with the {skill.replace('-', ' ')} skill…")
+                reply = self.suite.handle(role, text, kind, skill, self.memory)
+                self._show_reply(reply)
+            except Exception as exc:
+                self.say("error", f"{type(exc).__name__}: {exc}")
+            finally:
+                self.busy = False
+                self.js("state", "idle")
+            return
+        self._screen_work(settings, text, mode)
+
+    def _screen_work(self, settings: config.Settings, text: str, mode: str) -> None:
         monitor = None
+        self.recorded_all = []
         outcome = None
         try:
             self._ensure_brain(settings)
@@ -629,6 +858,103 @@ class App:
             self.js("state", "idle")
             if outcome == "done" and not self.spoke:
                 self.say("kiwi", random.choice(DONE_LINES))
+            if outcome:
+                work = suite.save_work(self.role, "screen", "", text, text[:80], outcome, "", outcome, [])
+                self.js("rateLast", work)
+            if outcome == "done" and mode == ACT and routines.replayable(self.recorded_all):
+                self.last_recording = (self.role, text, [s for s in self.recorded_all if s])
+                self.say("info", "I can save what I just did as a routine, so next time it runs without AI.",
+                         {"action": "save_routine"})
+
+    def _routine_work(self, text: str, mode: str) -> None:
+        m = suite.ROUTINE.match(text)
+        name, data = m["name"], m["data"]
+        routine = routines.find(name)
+        monitor = runner = None
+        try:
+            if routine is None:
+                known = ", ".join(r["name"] for r in routines.all_routines()) or "none yet"
+                self.say("kiwi", f"I don't have a routine called {name}, Sir. Saved routines: {known}.")
+                return
+            rows = [{}]
+            if data:
+                try:
+                    rows = routines.rows_from(data)
+                except Exception as exc:
+                    self.say("error", f"I couldn't read {data}: {type(exc).__name__}")
+                    return
+            if mode != ACT:
+                steps = "; ".join(routines.line_for(s, (0, 0) if s["verb"] in routines.POINTER else None, None)
+                                  .split(" 0 0")[0] + (f" '{s.get('name')}'" if s.get("name") else "")
+                                  if s["verb"] != "open" else f"open {s['target']}" for s in routine["steps"])
+                self.say("kiwi", f"I'm in Preview, Sir. Routine {routine['name']} would run {len(rows)} time(s): {steps}. "
+                                 "Switch to Act to run it.")
+                return
+            settings = config.load()
+            calls_before = usage.today()
+            self.show_pip()
+            self.ring.start()
+            runner = TaskRunner(url="", token="", mode=ACT, say=self.say, confirm=self.confirm, backend=WindowsBackend(),
+                                cursor=cursor_position, before_pointer=self._dodge, on_click=self.ring.pulse,
+                                refusal=privacy.refusal)
+            self.runner = runner
+            monitor = start_monitor(runner.kill, runner.on_user_input, self._stop)
+            if monitor.error:
+                self.say("error", f"I won't act without my stop key: {monitor.error}")
+                return
+            runner.running = "routine"
+
+            async def heal(step):
+                self._ensure_brain(settings)
+                self.recorded_all = []
+                where = f"the {step.get('exe', '')} window" + (f" titled '{step['window']}'" if step.get("window") else "")
+                ask = (f"Do exactly one step and then write done: in {where}, click the {step.get('kind') or 'control'} "
+                       f"named '{step.get('name')}'. If it was renamed or moved, click the control that does the same job. "
+                       "Do nothing else.")
+                helper = self._make_runner(ACT)
+                await helper.run(ask)
+                clicks = [s for s in self.recorded_all if s and s["verb"] in routines.POINTER]
+                if helper.outcome != "done" or not clicks:
+                    return None
+                fixed = {k: clicks[-1].get(k) for k in ("name", "type", "kind", "automation_id", "exe", "window", "rel")}
+                return {**fixed, "_done": True}
+
+            player = routines.Player(post=runner._post, launch=launcher.launch, locate=controls.locate,
+                                     bring_forward=controls.bring_forward, screen=virtual_screen, heal=heal,
+                                     say=lambda t: self.say("info", t),
+                                     stopped=lambda: self.cancelled.is_set() or runner.kill.stopped)
+            t0 = time.monotonic()
+            done = 0
+            for n, row in enumerate(rows, 1):
+                values = routines.values_for(routine["inputs"], row) if row else {}
+                if len(rows) > 1:
+                    self.pip_js("status", f"Row {n} of {len(rows)}…")
+                ok, why = asyncio.run(player.run(routine, values))
+                if not ok:
+                    self.say("error", f"Routine {routine['name']} stopped at row {n}: {why}.")
+                    break
+                done += 1
+                routines.mark_run(routine["name"])
+            if player.healed:
+                change = "; ".join(f"step {i + 1} now uses '{s.get('name')}'" for i, s in player.healed)
+                if asyncio.run(self.confirm(f"The app changed, so I fixed routine {routine['name']}: {change}. Keep the fix?", 120)):
+                    routines.update_steps(routine["name"], routine["steps"])
+                    self.say("info", "Routine updated, Sir.")
+            ai_calls = usage.today() - calls_before
+            took = time.monotonic() - t0
+            self.say("kiwi", f"Routine {routine['name']} done, Sir: {done} of {len(rows)} run(s) in {took:.0f} seconds, "
+                             + ("with no AI calls." if ai_calls == 0 else f"with {ai_calls} AI call(s) to fix a changed step."))
+        except Exception as exc:
+            self.say("error", f"{type(exc).__name__}: {exc}")
+        finally:
+            if monitor is not None:
+                monitor.stop()
+            self.runner = None
+            self.busy = False
+            self.ring.stop()
+            if not self.pinned:
+                self.show_full()
+            self.js("state", "idle")
 
     def _take_correction(self) -> str | None:
         """If the user started talking over the task, wait for what they said."""
@@ -750,6 +1076,7 @@ class App:
         self.cancelled.set()
         self.closed.set()
         self.listener.stop()
+        self.connectors.close()
         self.speaker.hush()
         if self.runner is not None:
             self.runner.stop("Kiwi was closed")

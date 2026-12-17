@@ -160,6 +160,55 @@
   .actions button { cursor: pointer; border-radius: 99px; padding: 8px 20px; font: 600 12px "Segoe UI"; color: var(--text); background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); }
   .actions button.yes { background: linear-gradient(135deg, #0c5a35, #14905a); border-color: var(--emerald); box-shadow: 0 0 14px rgba(47,229,138,.45); }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+  /* ---- suite */
+  .rolebar { margin-top: 8px; }
+  .rolebar select {
+    appearance: none; -webkit-appearance: none; cursor: pointer; font: 600 11px "Segoe UI"; letter-spacing: .08em;
+    color: var(--gold); background: rgba(0,0,0,.42); border: 1px solid rgba(227,185,91,.45); border-radius: 99px;
+    padding: 5px 26px 5px 14px; outline: 0;
+    background-image: linear-gradient(45deg, transparent 50%, var(--gold) 50%), linear-gradient(135deg, var(--gold) 50%, transparent 50%);
+    background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%; background-size: 5px 5px; background-repeat: no-repeat;
+  }
+  .rolebar select option { background: #0b1611; color: var(--text); }
+  .extra { margin-top: 7px; font-size: 11.5px; color: var(--muted); white-space: normal; }
+  .extra .src { cursor: pointer; text-decoration: underline dotted; }
+  .warn { margin-top: 7px; padding: 6px 10px; border-radius: 12px; font-size: 11.5px; color: #ffd98a;
+          background: rgba(227,185,91,.12); border: 1px solid rgba(227,185,91,.4); white-space: normal; }
+  .doc { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { cursor: pointer; border-radius: 99px; padding: 4px 12px; font: 600 11px "Segoe UI"; color: var(--text);
+          background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.16); }
+  .chip:hover { border-color: var(--emerald); }
+  .chip.gold { border-color: rgba(227,185,91,.6); color: var(--gold); }
+  .rate { margin-top: 6px; display: flex; gap: 4px; align-items: center; }
+  .rate button { cursor: pointer; background: none; border: 0; font-size: 13px; opacity: .55; padding: 0 3px; }
+  .rate button:hover, .rate button.on { opacity: 1; }
+  .rate input, .inline input, .form input, .form select {
+    flex: 1; min-width: 0; background: rgba(0,0,0,.4); border: 1px solid rgba(47,229,138,.4); border-radius: 99px;
+    color: var(--text); font: 12px "Segoe UI"; padding: 5px 11px; outline: 0; }
+  #ws .card { display: flex; flex-direction: column; height: 100%; overflow: hidden; padding: 16px; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tabs button { cursor: pointer; border-radius: 99px; padding: 5px 11px; font: 600 10.5px "Segoe UI"; letter-spacing: .08em;
+                 color: var(--muted); background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); }
+  .tabs button.on { color: #fff; background: linear-gradient(135deg, #0c5a35, #14905a); border-color: var(--emerald); }
+  #ws-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; user-select: text; }
+  #ws-body::-webkit-scrollbar { width: 5px; }
+  #ws-body::-webkit-scrollbar-thumb { background: rgba(47,229,138,.25); border-radius: 9px; }
+  .item { padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.09); }
+  .item b { font-weight: 600; }
+  .item .meta { font-size: 11px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+  .item .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+  .status-review { color: var(--gold); } .status-approved { color: var(--emerald); } .status-rejected { color: var(--muted); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat { padding: 10px 12px; border-radius: 14px; background: rgba(47,229,138,.07); border: 1px solid rgba(47,229,138,.25); }
+  .stat .big { font-size: 20px; font-weight: 600; color: var(--emerald); }
+  .stat .small { font-size: 11px; color: var(--muted); }
+  table.t { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  table.t th, table.t td { text-align: left; padding: 5px 6px; border-bottom: 1px solid rgba(255,255,255,.07); }
+  table.t th { color: var(--muted); font-weight: 600; }
+  .form { display: flex; flex-direction: column; gap: 6px; }
+  .form .row2 { display: flex; gap: 6px; }
+  .section { font-size: 10px; letter-spacing: .22em; color: var(--gold); margin-top: 6px; }
+  .empty { color: var(--muted); font-size: 12px; text-align: center; padding: 14px; }
 </style>
 </head>
 <body>
@@ -170,8 +219,8 @@
       <button type="button" class="voice off" id="ear" title='Listen for "Hey Kiwi"' style="margin-right:6px">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 5-4 5-4 9a3.5 3.5 0 0 1-6.5 1.8M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-1 2.2-1.8 3"/></svg>
       </button>
-      <button type="button" class="voice" id="past" title="History" style="margin-left:0;margin-right:6px">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg>
+      <button type="button" class="voice" id="past" title="Workspace: review, tasks, routines, knowledge, usage, history" style="margin-left:0;margin-right:6px">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
       </button>
       <button type="button" class="voice" id="pip" title="Shrink to a mini window" style="margin-left:0;margin-right:6px">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><rect x="12" y="11" width="6.5" height="5.5" rx="1" fill="currentColor"/></svg>
@@ -192,6 +241,7 @@
         <img class="face" src="kiwi-face.jpg" alt="Kiwi" draggable="false">
       </div>
       <div class="status" id="status">KIWI AWAITS</div>
+      <div class="rolebar"><select id="role" title="The job Kiwi is doing"></select></div>
     </div>
 
     <div id="log"></div>
@@ -215,6 +265,18 @@
           <button type="button" tabindex="-1" data-approve="0">Don't</button>
           <button type="button" tabindex="-1" data-approve="1" class="yes">Allow</button>
         </div>
+      </div>
+    </div>
+
+    <div class="veil" id="ws">
+      <div class="card">
+        <div class="tabs" id="ws-tabs">
+          <button data-tab="review" class="on">REVIEW</button><button data-tab="tasks">TASKS</button>
+          <button data-tab="routines">ROUTINES</button><button data-tab="knowledge">KNOWLEDGE</button>
+          <button data-tab="usage">USAGE</button><button data-tab="history">HISTORY</button>
+        </div>
+        <div id="ws-body"></div>
+        <div class="actions" style="margin-top:10px"><button type="button" id="ws-close">Close</button></div>
       </div>
     </div>
 
@@ -249,11 +311,13 @@
   const labels = { idle: "KIWI AWAITS", listening: "LISTENING", working: "KIWI IS AT WORK", thinking: "HEARING YOU OUT" };
 
   window.kiwi = {
-    say(kind, text) {
+    say(kind, text, meta) {
+      meta = meta || {};
       const el = document.createElement("div");
       el.className = "msg " + kind;
       if (kind === "step" || kind === "info") el.classList.remove("msg");
       el.textContent = text;
+      decorate(el, meta);
       $("log").appendChild(el);
       if (kind === "you") body.classList.add("chatting");
       $("log").scrollTop = $("log").scrollHeight;
@@ -263,6 +327,11 @@
       body.classList.toggle("working", name === "working" || name === "thinking");
       body.classList.toggle("listening", name === "listening");
       $("status").textContent = labels[name];
+    },
+    rateLast(id) {
+      const all = [...document.querySelectorAll("#log .kiwi")];
+      const last = all[all.length - 1];
+      if (last && !last.querySelector(".rate")) last.appendChild(rating(id));
     },
     wake(on) { $("ear").classList.toggle("off", !on); },
     voice(on) { $("voice").classList.toggle("off", !on); },
@@ -304,6 +373,176 @@
   mic.onpointerdown = e => { mic.setPointerCapture(e.pointerId); api().mic_down(); };
   mic.onpointerup = mic.onpointercancel = () => api().mic_up();
 
+  // ---- message extras: sources, warnings, documents, feedback
+  function node(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+  function chip(label, fn, cls) { const b = node("span", "chip" + (cls ? " " + cls : ""), label); b.onclick = fn; return b; }
+  function decorate(el, meta) {
+    if (meta.warnings && meta.warnings.length) meta.warnings.forEach(w => el.appendChild(node("div", "warn", "⚠ " + w)));
+    if (meta.sources && meta.sources.length) {
+      const x = node("div", "extra", "Sources: ");
+      meta.sources.forEach((s, i) => {
+        const a = node("span", "src", `[${s.n}] ${s.title}${s.where ? " · " + s.where : ""}`);
+        a.onclick = () => api().open_path(s.path);
+        x.appendChild(a); if (i < meta.sources.length - 1) x.appendChild(document.createTextNode("  "));
+      });
+      el.appendChild(x);
+    }
+    if (meta.document) {
+      const d = node("div", "doc");
+      d.appendChild(chip("Open " + meta.document.title.slice(0, 40), () => api().open_path(meta.document.path), "gold"));
+      d.appendChild(chip("Review", () => openWs("review")));
+      el.appendChild(d);
+    }
+    if (meta.action === "save_routine") {
+      const d = node("div", "inline doc");
+      const inp = node("input"); inp.placeholder = "Name it, e.g. invoice entry";
+      const b = chip("Save routine", async () => { if (inp.value.trim()) { const r = await api().save_routine(inp.value.trim()); if (r === true) d.remove(); } });
+      inp.onkeydown = e => { if (e.key === "Enter") b.onclick(); };
+      d.appendChild(inp); d.appendChild(b); el.appendChild(d);
+    }
+    if (meta.id) el.appendChild(rating(meta.id));
+  }
+  function rating(id) {
+    const r = node("div", "rate");
+    const up = node("button", "", "👍"), down = node("button", "", "👎");
+    up.title = "Good"; down.title = "Not right: tell Kiwi what to do differently";
+    up.onclick = async () => { up.classList.add("on"); down.remove(); kiwi.say("info", await api().feedback(id, true, "")); };
+    down.onclick = () => {
+      down.classList.add("on"); up.remove();
+      const inp = node("input"); inp.placeholder = "What should I do differently? (I'll remember)";
+      inp.onkeydown = async e => {
+        if (e.key === "Enter" && inp.value.trim()) { const msg = await api().feedback(id, false, inp.value.trim()); inp.remove(); kiwi.say("info", msg); }
+      };
+      r.appendChild(inp); inp.focus();
+    };
+    r.appendChild(up); r.appendChild(down);
+    return r;
+  }
+
+  // ---- roles
+  async function loadRoles() {
+    const info = await api().roles();
+    const sel = $("role"); sel.textContent = "";
+    info.roles.forEach(r => { const o = node("option", "", r.title.toUpperCase()); o.value = r.name; o.title = r.description; sel.appendChild(o); });
+    sel.value = info.current;
+  }
+  $("role").onchange = () => api().set_role($("role").value);
+
+  // ---- workspace
+  let wsTab = "review";
+  function when(ts) { return ts ? new Date(ts * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—"; }
+  function money(v) { return v == null ? "—" : "$" + (v < 0.01 && v > 0 ? v.toFixed(5) : v.toFixed(3)); }
+  async function openWs(tab) { $("ws").classList.add("open"); await showTab(tab || wsTab); }
+  async function showTab(tab) {
+    wsTab = tab;
+    document.querySelectorAll("#ws-tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+    const box = $("ws-body"); box.textContent = "";
+    if (tab === "history") { return renderHistory(box); }
+    const data = await api().workspace(tab);
+    ({ review: renderReview, tasks: renderTasks, routines: renderRoutines, knowledge: renderKnowledge, usage: renderUsage })[tab](box, data);
+  }
+  function renderReview(box, items) {
+    if (!items.length) return box.appendChild(node("div", "empty", "Nothing to review yet, Sir. Ask me to draft something."));
+    items.forEach(w => {
+      const it = node("div", "item");
+      it.appendChild(node("b", "", w.title + (w.version > 1 ? `  (v${w.version})` : "")));
+      const m = node("div", "meta", `${w.skill} · ${w.role} · ${when(w.created)} · `); m.appendChild(node("span", "status-" + w.status, w.status)); it.appendChild(m);
+      (w.warnings || []).forEach(x => it.appendChild(node("div", "warn", "⚠ " + x)));
+      const row = node("div", "row");
+      row.appendChild(chip("Open", () => api().open_path(w.path), "gold"));
+      if (w.status === "review") {
+        row.appendChild(chip("Approve", async () => { await api().review_action(w.id, "approved", ""); showTab("review"); }));
+        const inp = node("input"); inp.placeholder = "Changes? Kiwi revises and remembers";
+        inp.onkeydown = async e => { if (e.key === "Enter" && inp.value.trim()) { await api().review_action(w.id, "revise", inp.value.trim()); $("ws").classList.remove("open"); } };
+        row.appendChild(inp);
+        row.appendChild(chip("Reject", async () => { await api().review_action(w.id, "rejected", ""); showTab("review"); }));
+      }
+      it.appendChild(row); box.appendChild(it);
+    });
+  }
+  function renderTasks(box, items) {
+    const f = node("div", "form item");
+    f.appendChild(node("b", "", "Assign work to Kiwi (" + $("role").selectedOptions[0].textContent.toLowerCase() + ")"));
+    const what = node("input"); what.placeholder = "e.g. Make the weekly status deck for Project Falcon";
+    const due = node("input"); due.type = "datetime-local";
+    const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); due.value = new Date(d - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
+    const rep = node("select"); ["none", "daily", "weekdays", "weekly"].forEach(v => { const o = node("option", "", v === "none" ? "once" : v); o.value = v; rep.appendChild(o); });
+    const row = node("div", "row2"); row.appendChild(due); row.appendChild(rep);
+    const add = chip("Assign", async () => { if (what.value.trim()) { await api().add_task(what.value.trim(), due.value, rep.value); showTab("tasks"); } }, "gold");
+    f.appendChild(what); f.appendChild(row); f.appendChild(add); box.appendChild(f);
+    box.appendChild(node("div", "meta", "Documents and answers are done on time and wait in Review. Screen work is announced, not done unattended. You can also say: \"every Monday at 10 make the status deck\"."));
+    items.forEach(t => {
+      const it = node("div", "item");
+      it.appendChild(node("b", "", t.request));
+      it.appendChild(node("div", "meta", `${t.role} · ${t.repeat === "none" ? "once" : t.repeat} · next ${when(t.due)} · ${t.status}${t.note ? " · " + t.note.slice(0, 90) : ""}`));
+      const row = node("div", "row"); row.appendChild(chip("Remove", async () => { await api().delete_task(t.id); showTab("tasks"); })); it.appendChild(row);
+      box.appendChild(it);
+    });
+  }
+  function renderRoutines(box, items) {
+    box.appendChild(node("div", "meta", "Do a task once in Act mode and save it. A routine replays with no AI calls, and fixes itself (with your OK) when an app changes."));
+    if (!items.length) return box.appendChild(node("div", "empty", "No routines yet, Sir."));
+    items.forEach(r => {
+      const it = node("div", "item");
+      it.appendChild(node("b", "", r.name));
+      it.appendChild(node("div", "meta", `${r.steps.length} steps · inputs: ${r.inputs.map(i => i.name).join(", ") || "none"} · run ${r.runs}× · fixed ${r.heals}× · last ${when(r.last_run)}`));
+      const steps = node("div", "meta", r.steps.map((s, i) => `${i + 1}. ${s.verb}${s.name ? " '" + s.name + "'" : ""}${s.target ? " " + s.target : ""}${s.input ? " ← " + s.input : ""}`).join("   "));
+      it.appendChild(steps);
+      const row = node("div", "row");
+      row.appendChild(chip("Run", () => { $("ws").classList.remove("open"); api().run_routine(r.name, ""); }, "gold"));
+      row.appendChild(chip("Run for each row of a file…", async () => { const p = await api().pick_file(); if (p) { $("ws").classList.remove("open"); api().run_routine(r.name, p); } }));
+      row.appendChild(chip("Delete", async () => { await api().delete_routine(r.name); showTab("routines"); }));
+      it.appendChild(row); box.appendChild(it);
+    });
+  }
+  function renderKnowledge(box, k) {
+    box.appendChild(node("div", "section", "DOCUMENTS FOR THIS ROLE"));
+    const top = node("div", "row"); top.style.display = "flex"; top.style.gap = "6px";
+    top.appendChild(chip("Add folder…", async () => { await api().add_folder(); showTab("knowledge"); }, "gold"));
+    top.appendChild(chip("Re-read files", async () => { await api().reindex(); showTab("knowledge"); }));
+    box.appendChild(top);
+    k.folders.forEach(f => { const it = node("div", "item"); it.appendChild(node("div", "meta", f)); const r = node("div", "row"); r.appendChild(chip("Remove", async () => { await api().remove_folder(f); showTab("knowledge"); })); it.appendChild(r); box.appendChild(it); });
+    box.appendChild(node("div", "meta", `${k.documents.length} documents indexed on this computer: ` + k.documents.slice(0, 40).map(d => d.title).join(" · ")));
+    box.appendChild(node("div", "section", "WHAT KIWI HAS LEARNED IN THIS ROLE"));
+    if (!k.lessons.length) box.appendChild(node("div", "meta", "Nothing yet. Use 👎 on an answer, or ask for changes in Review."));
+    k.lessons.forEach(l => { const it = node("div", "item"); it.appendChild(node("div", "", l.text)); it.appendChild(node("div", "meta", l.skill || "all work")); const r = node("div", "row"); r.appendChild(chip("Forget", async () => { await api().delete_lesson(l.id); showTab("knowledge"); })); it.appendChild(r); box.appendChild(it); });
+    box.appendChild(node("div", "section", "CONNECTORS (MCP)"));
+    if (!k.connectors.length) box.appendChild(node("div", "meta", "None set up. Copy mcp.example.json to mcp.json and enable a server."));
+    k.connectors.forEach(c => box.appendChild(node("div", "item", `${c.server}: ${c.running ? c.tools + " tools" : "not running"}${c.error ? " · " + c.error : ""}`)));
+  }
+  function renderUsage(box, u) {
+    const s = node("div", "stats");
+    const stat = (big, small) => { const e = node("div", "stat"); e.appendChild(node("div", "big", big)); e.appendChild(node("div", "small", small)); s.appendChild(e); };
+    stat(`${u.today_calls}`, `AI calls today${u.daily_limit ? " of " + u.daily_limit : ""}`);
+    stat(money(u.today_cost), `spent today${u.today_unpriced ? ` (+${u.today_unpriced} calls with no price set)` : ""}`);
+    stat(`${u.by_model.reduce((a, m) => a + (m.input || 0) + (m.output || 0), 0).toLocaleString()}`, `tokens, last ${u.days} days`);
+    stat(`${u.failed}`, `failed calls, last ${u.days} days`);
+    box.appendChild(s);
+    box.appendChild(node("div", "section", "BY MODEL, LAST " + u.days + " DAYS"));
+    const t = node("table", "t"); t.innerHTML = "<tr><th>Model</th><th>Calls</th><th>In</th><th>Cached</th><th>Out</th><th>Cost</th><th>p50</th></tr>";
+    u.by_model.forEach(m => { const r = t.insertRow(); [m.model, m.calls, (m.input || 0).toLocaleString(), (m.cached || 0).toLocaleString(), (m.output || 0).toLocaleString(), money(m.cost), m.p50_ms ? (m.p50_ms / 1000).toFixed(1) + "s" : "—"].forEach(v => r.insertCell().textContent = v); });
+    box.appendChild(t);
+    box.appendChild(node("div", "section", "MOST EXPENSIVE WORK"));
+    const t2 = node("table", "t"); t2.innerHTML = "<tr><th>Work</th><th>Calls</th><th>Tokens</th><th>Cost</th></tr>";
+    u.top_tasks.forEach(x => { const r = t2.insertRow(); [x.task, x.calls, (x.tokens || 0).toLocaleString(), money(x.cost)].forEach(v => r.insertCell().textContent = v); });
+    box.appendChild(t2);
+    box.appendChild(node("div", "meta", "Prices come from prices.json; add your models' prices there. Nothing here leaves this computer."));
+  }
+  function renderHistory(box) {
+    const s = node("input"); s.placeholder = "Search past conversations…"; s.className = ""; s.style.cssText = "border-radius:99px;background:rgba(0,0,0,.45);border:1px solid var(--emerald);padding:9px 14px;color:var(--text);outline:0;font:inherit";
+    const list = node("div"); list.style.cssText = "display:flex;flex-direction:column;gap:8px";
+    box.appendChild(s); box.appendChild(list);
+    const go = async () => {
+      const rows = await api().history(s.value); list.textContent = "";
+      if (!rows.length) list.appendChild(node("div", "empty", "Nothing here yet, Sir."));
+      rows.forEach(r => { const m = node("div", "msg " + (r.role === "you" ? "you" : "kiwi"), r.text); m.style.animation = "none"; m.title = when(r.ts); list.appendChild(m); });
+      box.scrollTop = box.scrollHeight;
+    };
+    s.oninput = go; go(); s.focus();
+  }
+  document.querySelectorAll("#ws-tabs button").forEach(b => b.onclick = () => showTab(b.dataset.tab));
+  $("ws-close").onclick = () => $("ws").classList.remove("open");
+
   let searchSeq = 0;
   async function loadHistory() {
     const seq = ++searchSeq;
@@ -328,7 +567,7 @@
     if (!rows.length) { const e = document.createElement("div"); e.className = "day"; e.textContent = "NOTHING HERE YET, SIR"; list.appendChild(e); }
     list.scrollTop = list.scrollHeight;
   }
-  $("past").onclick = () => { $("history").classList.add("open"); $("history-search").value = ""; loadHistory(); };
+  $("past").onclick = () => openWs();
   $("history-close").onclick = () => $("history").classList.remove("open");
   $("history-search").oninput = loadHistory;
 
@@ -342,7 +581,7 @@
   $("ask-stop").onclick = () => answer("");
   $("ask-input").onkeydown = e => { if (e.key === "Enter" && e.target.value.trim()) answer(e.target.value.trim()); };
 
-  window.addEventListener("pywebviewready", () => api().ready());
+  window.addEventListener("pywebviewready", () => { api().ready(); loadRoles(); });
 </script>
 </body>
 </html>

@@ -1,0 +1,7 @@
+{
+  "_note": "US dollars per 1M tokens. Add your models' prices from openai.com/api/pricing; models missing here are counted in tokens but not priced.",
+  "gpt-6-luna": {
+    "input": 0.1,
+    "output": 0.5
+  }
+}

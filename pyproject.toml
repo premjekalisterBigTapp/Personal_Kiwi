@@ -23,6 +23,10 @@ dependencies = [
   "uiautomation>=2.0.18,<3",
   "icalendar>=6,<8",
   "recurring-ical-events>=3,<4",
+  "python-docx>=1.1,<2",
+  "python-pptx>=1,<2",
+  "openpyxl>=3.1,<4",
+  "pypdf>=5,<7",
 ]
 
 [project.optional-dependencies]

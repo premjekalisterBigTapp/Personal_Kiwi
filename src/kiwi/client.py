@@ -30,7 +30,7 @@ from freefall.commands import Command, parse_line
 from freefall.safety.killswitch import KillSwitch
 from freefall.server import OWNER_APP_ROLE, OWNER_BRAIN_ROLE, owner_proof
 
-from . import controls, launcher, privacy, stuck
+from . import controls, launcher, privacy, routines, stuck
 
 PREVIEW = "dry-run"
 ACT = "drive"
@@ -141,7 +141,12 @@ class TaskRunner:
         refusal: Callable[[tuple[float, float] | None], str | None] = lambda point: None,
         memory: str = "",
         read_controls: Callable[[], list] = lambda: [],
+        describe_point: Callable[[float, float], dict | None] = lambda x, y: None,
+        describe_focus: Callable[[], dict | None] = lambda: None,
     ):
+        # Routines: what each successful step did, and the control it used (None: could not tell).
+        self.describe_point, self.describe_focus = describe_point, describe_focus
+        self.recorded: list[dict | None] = []
         self.read_controls = read_controls
         self.refusal, self.memory = refusal, memory
         self.url, self.token, self.mode = url, token, mode
@@ -287,6 +292,7 @@ class TaskRunner:
         except Exception as exc:
             return result(False, f"bad_command: could not open it ({type(exc).__name__})")
         self.settle_until = time.monotonic() + OPEN_SETTLE_S
+        self.recorded.append(routines.recorded_step(wire["line"], cmd, None, None))
         return result(True, via="noop", opened_app=opened)
 
     async def _post(self, cmd: Command, mapping: Mapping | None) -> str | None:
@@ -301,6 +307,13 @@ class TaskRunner:
                     return why
         elif cmd.verb in {"type", "press", "hold"} and (why := self.refusal(None)):
             return why
+        target = focus = None
+        if cmd.verb in {"click", "double", "scroll"}:
+            first = next(((e.x, e.y) for e in events if e.x is not None and e.y is not None), None)
+            if first:
+                target = await asyncio.to_thread(self.describe_point, *first)
+        elif cmd.verb in {"type", "press"}:
+            focus = await asyncio.to_thread(self.describe_focus)
         if cmd.verb in POINTER_VERBS:
             points = [(e.x, e.y) for e in events if e.x is not None and e.y is not None]
             if points:
@@ -339,6 +352,8 @@ class TaskRunner:
             await asyncio.sleep(TYPE_PAUSE_S)
         if cmd.verb in {"click", "double", "press"}:
             self.settle_until = time.monotonic() + SETTLE_S
+        if cmd.verb != "move":
+            self.recorded.append(routines.recorded_step("", cmd, target, focus))
         return None
 
     async def _glide(self, event, to: tuple[float, float], ex: Executor) -> None:

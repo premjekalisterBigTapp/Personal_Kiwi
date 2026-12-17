@@ -12,6 +12,31 @@ You need Windows 10 or 11, [Python 3.11+](https://www.python.org/downloads/) and
 2. Open **`.env`** and paste your key after `OPENAI_API_KEY=`. Save the file.
 3. Type a request and press Enter. Or hold **Ctrl + Space** anywhere in Windows (or hold the mic button), speak, and let go.
 
+## What Kiwi is
+
+An AI employee for Windows, set up per business area. Each **role** (RM Companion, Credit Analyst,
+Bid Manager, ...) has its own documents, skills and rules, and learns from your feedback.
+
+- **Answers from your documents, with sources.** In grounded roles she only states what the documents say;
+  figures that don't appear in the cited sources are flagged, and a question the documents can't answer gets
+  "I couldn't find that", not a guess.
+- **Makes real documents.** Credit proposals, RFI/RFP responses, RM client briefs, meeting minutes, status decks,
+  GST quotations. The model writes the content; code builds the Word, PowerPoint or Excel file and does all the
+  arithmetic (GST, totals, amount in words). Every draft waits in Review for your approval.
+- **Learns from feedback.** 👎 on an answer, or "changes?" on a draft, becomes a rule for that role; drafts are
+  revised and versioned.
+- **Takes assigned work.** "Every Monday at 10, make the status deck". Documents are done on time and wait in Review;
+  anything needing the screen is announced, never done unattended.
+- **Learns a screen task once, then repeats it with no AI.** Do it once in Act mode and save it as a routine.
+  Replays click the real controls by name, can run once per row of a spreadsheet, and cost nothing. If an app
+  changes, she finds the new control with AI once, asks you, and updates the routine.
+- **Connectors (MCP).** Any MCP server (Gmail, Drive, databases, internal APIs) becomes tools she can use; anything
+  that changes something asks you first.
+- **Usage page.** Calls, tokens, cost (from `prices.json`), latency and the most expensive work, all on this computer.
+
+Roles and skills are folders: `roles/<name>/ROLE.md` and `skills/<name>/SKILL.md` (the open Agent Skills format)
+with a JSON schema. Add a business area by adding a folder.
+
 ## Using it
 
 - **Preview** (the default): Kiwi tells you what she would do. She does not click or type.
@@ -40,6 +65,7 @@ All in `.env`. Only the key is required.
 | `KIWI_DAILY_LIMIT` | `500` | most calls to OpenAI in a day. `0` = no limit |
 | `KIWI_WAKE_WORD` | `off` | listen for "Hey Kiwi" as soon as she opens |
 | `KIWI_CALENDAR_URL` | | private iCal link to your calendar |
+| `KIWI_TEXT_MODEL` | `gpt-6.1-terra` | answers and documents |
 | `KIWI_MODEL` | `openai:gpt-6.1-terra` | the model that looks at the screen and plans |
 | `KIWI_SAFETY_MODEL` | `openai:gpt-6-luna` | the model that judges whether an action is risky |
 | `KIWI_STUCK_MODEL` | `gpt-6.3-astra` | the stronger model for when she is stuck |
@@ -59,7 +85,8 @@ All in `.env`. Only the key is required.
 ## Layout
 
 ```
-src/kiwi/       the Windows app: window (ui/), voice, screen capture, input, stuck mode
+src/kiwi/       the app: window (ui/), voice, screen, input, stuck mode, suite, knowledge, documents, routines, MCP
+roles/, skills/ business areas and document skills (editable)
 src/freefall/   the planner and safety gate, from Freefall
 tests/          run with: .venv\Scripts\python -m pip install -e .[dev,voice]  then  .venv\Scripts\python -m pytest
 ```

@@ -2,6 +2,7 @@
 
 import base64
 import json
+import time
 import os
 from dataclasses import asdict
 
@@ -27,6 +28,18 @@ def inputs(messages, images):
     return items
 
 
+# Kiwi: called with (model, usage, latency_ms, ok) after every planner call.
+USAGE_HOOK = None
+
+
+def _report(model, usage, started, ok):
+    if USAGE_HOOK is not None:
+        try:
+            USAGE_HOOK(model, usage, (time.monotonic() - started) * 1000, ok)
+        except Exception:
+            pass
+
+
 class OpenAIResponses:
     supports_images = True
     supports_audio_in = False
@@ -39,6 +52,7 @@ class OpenAIResponses:
 
     async def stream(self, messages: list[Message], *, images=(), tools=(), max_tokens=800):
         self.timing = StreamTiming()
+        started = time.monotonic()
         body = {
             "model": self.model,
             "input": inputs(messages, images),
@@ -85,6 +99,7 @@ class OpenAIResponses:
                     elif kind == "response.completed":
                         self.timing.mark_done()
                         usage = event["response"].get("usage") or {}
+                        _report(self.model, usage, started, True)
                         self.timing.input_tokens = usage.get("input_tokens")
                         self.timing.output_tokens = usage.get("output_tokens")
                         return
@@ -94,6 +109,8 @@ class OpenAIResponses:
                         "response.incomplete",
                         "response.refusal.done",
                     ):
+                        response_obj = event.get("response") if isinstance(event.get("response"), dict) else {}
+                        _report(self.model, response_obj.get("usage"), started, False)
                         raise ProviderError(f"OpenAI Responses: {kind}" + _event_reason(event))
                 if not saw_event:
                     kind = response.headers.get("content-type", "").split(";")[0] or "no content type"

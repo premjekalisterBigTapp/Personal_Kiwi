@@ -1,0 +1,18 @@
+{
+  "_help": "Copy this file to mcp.json and enable the servers you want. Each server is a program Kiwi starts; its tools become available when Kiwi answers questions. 'roles' limits a server to some roles; ['*'] means all. Tools that change something (send, delete, create...) always ask you first.",
+  "servers": {
+    "files": {
+      "enabled": false,
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\Users\\YOU\\Documents"],
+      "roles": ["*"]
+    },
+    "gmail": {
+      "enabled": false,
+      "_note": "Pick a Gmail MCP server you trust and put its start command here. It will need your Google OAuth credentials, set in its own setup, never in this file.",
+      "command": "npx",
+      "args": ["-y", "YOUR-CHOSEN-GMAIL-MCP-SERVER"],
+      "roles": ["general", "rm-companion"]
+    }
+  }
+}

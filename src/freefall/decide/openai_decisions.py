@@ -49,6 +49,12 @@ class OpenAIDecisions:
             headers={"Authorization": f"Bearer {key}"},
             timeout=httpx.Timeout(30.0, connect=10.0),
         )
+        try:
+            from . import openai_decisions_hook
+        except ImportError:
+            openai_decisions_hook = None
+        if openai_decisions_hook is not None:
+            openai_decisions_hook.report(response, start)
         response.raise_for_status()
         return answers(questions, response.json()["answers"], self.name, start)
 

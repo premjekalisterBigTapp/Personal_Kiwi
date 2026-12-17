@@ -1,0 +1,64 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "title",
+    "client",
+    "client_gstin",
+    "place_of_supply",
+    "supplier_state",
+    "items",
+    "notes"
+  ],
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "client": {
+      "type": "string"
+    },
+    "client_gstin": {
+      "type": "string"
+    },
+    "place_of_supply": {
+      "type": "string"
+    },
+    "supplier_state": {
+      "type": "string"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "description",
+          "hsn_sac",
+          "quantity",
+          "rate",
+          "gst_percent"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "hsn_sac": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "rate": {
+            "type": "number"
+          },
+          "gst_percent": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "notes": {
+      "type": "string"
+    }
+  }
+}
