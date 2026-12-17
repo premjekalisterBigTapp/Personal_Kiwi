@@ -1,0 +1,507 @@
+"""One Kiwi task: a session with the brain, from the user's request to done.
+
+Streams screenshots up, runs the command lines that come back (or only
+describes them in Preview), and asks the UI before anything risky.
+Protocol: the v1 client-brain protocol used by Freefall.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import io
+import json
+import secrets
+import struct
+import threading
+import time
+from collections import OrderedDict
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Awaitable, Callable
+
+from websockets.asyncio.client import connect
+
+from freefall.act.events import HeldState, plan_events
+from freefall.act.executor import INPUT_VERBS, Executor
+from freefall.act.mapping import Mapping
+from freefall.clock import SessionClock
+from freefall.commands import Command, parse_line
+from freefall.safety.killswitch import KillSwitch
+from freefall.server import OWNER_APP_ROLE, OWNER_BRAIN_ROLE, owner_proof
+
+from . import launcher, stuck
+
+PREVIEW = "dry-run"
+ACT = "drive"
+
+MAX_EDGE = 1280
+FRAME_EVERY_S = 0.5
+KEEP_FRAMES = 32
+# One character per SendInput call: Chrome's address bar and Windows 11
+# Notepad drop characters that arrive in a burst.
+TYPE_PAUSE_S = 0.015
+# A click or shortcut may move focus; give the app time before typing.
+SETTLE_S = 0.35
+OPEN_SETTLE_S = 1.2
+# How long the cursor takes to travel to where Kiwi is about to click.
+GLIDE_S = 0.35
+GLIDE_STEPS = 21
+POINTER_VERBS = {"move", "click", "double", "drag", "scroll"}
+
+
+def would(line: str) -> str | None:
+    """What a command line would have done, in words. None if it does nothing."""
+    cmd = parse_line(line)
+    if not isinstance(cmd, Command):
+        return None
+    if cmd.verb == "open":
+        return "open " + cmd.args["text"]
+    return {"click": "click something", "double": "double-click something", "drag": "drag something",
+            "type": "type some text", "press": "press some keys", "scroll": "scroll the page"}.get(cmd.verb)
+
+
+@dataclass(frozen=True)
+class Shot:
+    jpeg: bytes
+    width: int
+    height: int
+    left: int
+    top: int
+    screen_w: int
+    screen_h: int
+
+
+def grab_primary() -> Shot:
+    import mss
+    from PIL import Image
+
+    with mss.mss() as sct:
+        mon = sct.monitors[1]
+        raw = sct.grab(mon)
+    img = Image.frombytes("RGB", raw.size, raw.rgb)
+    img.thumbnail((MAX_EDGE, MAX_EDGE))
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=70)
+    return Shot(buf.getvalue(), img.width, img.height, mon["left"], mon["top"], mon["width"], mon["height"])
+
+
+class TaskRunner:
+    """Runs one task. Callbacks:
+
+    say(kind, text)           show a line in the UI
+    confirm(summary, secs)    awaitable -> True only if the user approved
+    """
+
+    def __init__(
+        self,
+        url: str,
+        token: str,
+        mode: str,
+        say: Callable[[str, str], None],
+        confirm: Callable[[str, float], Awaitable[bool]],
+        backend=None,
+        grab: Callable[[], Shot] = grab_primary,
+        monitor_factory=None,
+        log_dir: Path | None = None,
+        launch: Callable[[str], str] = launcher.launch,
+        cursor: Callable[[], tuple[int, int] | None] = lambda: None,
+        before_pointer: Callable[[list[tuple[float, float]]], None] = lambda points: None,
+        on_click: Callable[[float, float], None] = lambda x, y: None,
+    ):
+        self.url, self.token, self.mode = url, token, mode
+        self.cursor, self.before_pointer, self.on_click = cursor, before_pointer, on_click
+        self.log_dir, self.launch = log_dir, launch
+        self.log_file = None
+        self.settle_until = 0.0
+        self.say, self.confirm, self.grab = say, confirm, grab
+        self.kill = KillSwitch()
+        self.clock = SessionClock()
+        self.started = time.monotonic()
+        self.executor = Executor(backend, self.clock, self.kill, live=True) if mode == ACT else None
+        self.held = HeldState()
+        self.monitor_factory = monitor_factory
+        self.monitor = None
+        self.frames: OrderedDict[int, Shot] = OrderedDict()
+        self.seq = 0
+        self.session: str | None = None
+        self.ws = None
+        self.ids = 0
+        self.queue: asyncio.Queue = asyncio.Queue()
+        self.running: str | None = None  # cmd_id being executed now
+        self.interrupted = threading.Event()
+        self.first_frame = asyncio.Event()
+        self.finished = asyncio.Event()
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self.user_events = 0
+        self.last_error: str | None = None
+        self.summary: str | None = None  # the model's own `done "..."`
+        # How the task ended: done, stuck, stopped, fatal, interrupted or denied.
+        self.outcome: str | None = None
+        self.stuck_reason: str | None = None
+        self.history: list[str] = []
+        self.detector = stuck.Detector()
+        self.denied = False
+        self.last_said: str | None = None
+        # Preview: what the model wanted to do. Once there is anything here, its
+        # own "it's done" replies are untrue and Kiwi says this instead.
+        self.pretended: list[str] = []
+
+    def end(self, outcome: str, reason: str | None = None) -> None:
+        """The first ending wins."""
+        if self.outcome is None:
+            self.outcome, self.stuck_reason = outcome, reason
+        self.finished.set()
+
+    def now(self) -> float:
+        return time.monotonic() - self.started
+
+    def record(self, event: str, **fields) -> None:
+        """One line in this task's local log. Never leaves the computer."""
+        if self.log_file is None:
+            return
+        line = {"t": round(self.now(), 2), "event": event, **fields}
+        self.log_file.write(json.dumps(line, ensure_ascii=False) + "\n")
+        self.log_file.flush()
+
+    async def send(self, kind: str, data: dict) -> None:
+        self.ids += 1
+        env = {"type": kind, "id": f"k{self.ids}", "session": self.session, "ts": self.now(), "data": data}
+        await self.ws.send(json.dumps(env))
+
+    # ---- stopping
+
+    def stop(self, reason: str = "Stopped") -> None:
+        """Safe to call from any thread."""
+        self.kill.trigger(reason)
+        if self.loop is not None and not self.loop.is_closed():
+            self.loop.call_soon_threadsafe(self.finished.set)
+
+    def on_user_input(self, kind: str, keycode, at: float) -> None:
+        # Only while a command is being posted: the user took over.
+        self.user_events += 1
+        if self.running is not None:
+            self.interrupted.set()
+
+    # ---- commands
+
+    async def run_line(self, wire: dict) -> dict:
+        cmd_id = wire["cmd_id"]
+
+        def result(ok: bool, error: str | None = None, **observed) -> dict:
+            out = {"cmd_id": cmd_id, "ok": ok, "at": self.now()}
+            if error:
+                out["error"] = error
+            if observed:
+                out["observed"] = observed
+            return out
+
+        if self.kill.stopped:
+            return result(False, "bad_command: stopped by the user")
+        shot = self.frames.get(wire.get("frame_seq", wire.get("seq", -1)))
+        parsed = parse_line(wire["line"], width=shot.width if shot else None, height=shot.height if shot else None)
+        if not isinstance(parsed, Command):
+            return result(False, f"bad_command: {getattr(parsed, 'reason', 'not a command')}")
+        if parsed.verb == "open":
+            return await self._open(wire, parsed, result)
+        if parsed.verb not in INPUT_VERBS:
+            if parsed.verb == "done":
+                self.summary = parsed.args.get("text") or self.summary
+            if parsed.verb == "copy" or parsed.verb.startswith("el_"):
+                return result(False, f"bad_command: Kiwi does not support {parsed.verb}")
+            return result(True, via="noop")
+        if parsed.verb == "wait":
+            await asyncio.sleep(parsed.args["ms"] / 1000)
+            return result(True, via="noop")
+        needs_frame = parsed.verb in {"move", "click", "double", "drag", "scroll"}
+        if needs_frame and shot is None:
+            return result(False, "no_frame_mapping")
+        mapping = None
+        if shot is not None:
+            mapping = Mapping(shot.width, shot.height, shot.left, shot.top, shot.screen_w, shot.screen_h)
+
+        if self.mode != ACT:
+            events = plan_events(parsed, mapping, self.held)
+            self.say("step", f"would do: {wire['line']}")
+            return result(True, via="dry-run", planned=[e.describe() for e in events])
+        if wire.get("mode", ACT) != ACT:
+            return result(False, "bad_command: the brain sent this line for another mode")
+
+        self.say("step", wire["line"])
+        self.interrupted.clear()
+        self.running = cmd_id
+        try:
+            error = await self._post(parsed, mapping)
+        finally:
+            self.running = None
+        if error:
+            return result(False, f"bad_command: {error}")
+        return result(True, via="hid-events")
+
+    async def _open(self, wire: dict, cmd: Command, result) -> dict:
+        if self.mode != ACT:
+            self.say("step", f"would do: {wire['line']}")
+            return result(True, via="dry-run", planned=[wire["line"]])
+        if wire.get("mode", ACT) != ACT:
+            return result(False, "bad_command: the brain sent this line for another mode")
+        self.say("step", wire["line"])
+        try:
+            opened = await asyncio.to_thread(self.launch, cmd.args["text"])
+        except launcher.OpenError as exc:
+            return result(False, str(exc))
+        except Exception as exc:
+            return result(False, f"bad_command: could not open it ({type(exc).__name__})")
+        self.settle_until = time.monotonic() + OPEN_SETTLE_S
+        return result(True, via="noop", opened_app=opened)
+
+    async def _post(self, cmd: Command, mapping: Mapping | None) -> str | None:
+        ex = self.executor
+        try:
+            events = plan_events(cmd, mapping, HeldState(list(ex.held.keys), ex.held.button))
+        except Exception as exc:
+            return str(exc)
+        if cmd.verb in POINTER_VERBS:
+            points = [(e.x, e.y) for e in events if e.x is not None and e.y is not None]
+            if points:
+                await asyncio.to_thread(self.before_pointer, points)
+                await self._glide(type(events[0]), points[0], ex)
+        if cmd.verb == "type":
+            wait = self.settle_until - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            events = [type(ev)("unicode", text=ch) for ev in events for ch in (ev.text or "")]
+        for ev in events:
+            if self.kill.stopped or self.interrupted.is_set():
+                ex.release_all()
+                return "interrupted by the user"
+            if ev.kind == "sleep":
+                await asyncio.sleep(ev.ms / 1000)
+                continue
+            try:
+                ex.backend.post(ev)
+            except Exception as exc:
+                ex.release_all()
+                return str(exc)
+            if ev.kind == "key_down" and ev.key not in ex.held.keys:
+                ex.held.keys.append(ev.key)
+            elif ev.kind == "key_up" and ev.key in ex.held.keys:
+                ex.held.keys.remove(ev.key)
+            elif ev.kind == "mouse_down":
+                ex.held.button = ev.button
+                if ev.x is not None and ev.y is not None:
+                    self.on_click(ev.x, ev.y)
+            elif ev.kind == "mouse_up":
+                ex.held.button = None
+            # Lets the input hook, frames and stop requests run between events.
+            await asyncio.sleep(TYPE_PAUSE_S)
+        if cmd.verb in {"click", "double", "press"}:
+            self.settle_until = time.monotonic() + SETTLE_S
+        return None
+
+    async def _glide(self, event, to: tuple[float, float], ex: Executor) -> None:
+        """Move the cursor to `to` the way a person would, so you can see it
+        coming. Ends early if the user takes over; the caller then never clicks."""
+        start = self.cursor()
+        if start is None:
+            return
+        (x0, y0), (x1, y1) = start, to
+        if abs(x1 - x0) + abs(y1 - y0) < 8:
+            return
+        for i in range(1, GLIDE_STEPS):
+            if self.kill.stopped or self.interrupted.is_set():
+                return
+            t = i / GLIDE_STEPS
+            t = t * t * (3 - 2 * t)  # ease in and out
+            x, y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+            if ex.held.button:
+                ex.backend.post(event("mouse_drag", x, y, button=ex.held.button))
+            else:
+                ex.backend.post(event("mouse_move", x, y))
+            await asyncio.sleep(GLIDE_S / GLIDE_STEPS)
+
+    async def worker(self) -> None:
+        while True:
+            wire = await self.queue.get()
+            before = None
+            if self.mode == ACT and self.frames:
+                before = stuck.fingerprint(next(reversed(self.frames.values())).jpeg)
+            res = await self.run_line(wire)
+            if res["ok"] and not wire["line"].startswith(("done", "wait", "say", "note")):
+                self.history.append(wire["line"])
+            self.record("command", line=wire.get("line"), ok=res["ok"], error=res.get("error"))
+            if self.interrupted.is_set() and not self.kill.stopped:
+                self.say("info", "You seized the means of control, comrade, so I stopped.")
+                await self.send("computer.input.nack", {"scope": "user-input", "cmd_ids": [wire["cmd_id"]], "released": []})
+                await self.send("computer.command.results", {"results": [res]})
+                self.end("interrupted")
+                return
+            await self.send("computer.command.results", {"results": [res]})
+            if self.mode == ACT and not self.kill.stopped:
+                why = self.detector.check(wire["line"], res["ok"], before)
+                if why:
+                    self.record("stuck", reason=why)
+                    self.end("stuck", why)
+                    return
+
+    # ---- session
+
+    async def capture_loop(self) -> None:
+        while not self.finished.is_set():
+            captured = self.now()
+            shot = await asyncio.to_thread(self.grab)
+            self.seq += 1
+            self.frames[self.seq] = shot
+            while len(self.frames) > KEEP_FRAMES:
+                self.frames.popitem(last=False)
+            await self.ws.send(struct.pack(">BdI", 1, self.now(), self.seq) + shot.jpeg)
+            await self.send(
+                "media.frame.meta",
+                {"seq": self.seq, "width": shot.width, "height": shot.height, "display": 1,
+                 "scale": shot.width / shot.screen_w, "captured": captured},
+            )
+            self.first_frame.set()
+            await asyncio.sleep(FRAME_EVERY_S)
+
+    async def handle(self, msg: dict) -> None:
+        kind, d = msg.get("type"), msg.get("data", {})
+        if kind in {"say", "error", "task.updated", "confirm.request", "computer.safety.finished"}:
+            self.record(kind, **{k: v for k, v in d.items() if k != "routine"})
+        if kind == "computer.commands":
+            for wire in d["cmds"]:
+                what = would(wire["line"]) if self.mode == PREVIEW else None
+                if what and what not in self.pretended:
+                    self.pretended.append(what)
+                await self.queue.put(wire)
+        elif kind == "confirm.request":
+            approved = False
+            if not self.kill.stopped:
+                approved = await self.confirm(d["summary"], float(d.get("countdown_s", 60)))
+            self.denied = self.denied or not approved
+            await self.send("confirm.reply", {"confirm_id": d["confirm_id"], "approved": bool(approved)})
+        elif kind == "say":
+            text = d["text"]
+            if self.mode == ACT and text.lstrip().upper().startswith("STUCK"):
+                self.end("stuck", text.lstrip()[5:].lstrip(" :") or "I am not sure what to do")
+            elif text != self.last_said and not self.pretended:
+                self.last_said = text
+                self.say("kiwi", text)
+        elif kind == "error":
+            message = d.get("message", "Something went wrong")
+            if d.get("code") in {"max_turns", "timeout"}:
+                # Not a failure of anything: the task went nowhere. Stuck mode takes it.
+                self.record("limit", message=message)
+                return
+            self.last_error = message
+            self.say("error", self.last_error)
+            if d.get("code") in {"missing_key", "dry_run_only"} or "Model call failed" in self.last_error:
+                self.end("fatal")
+        elif kind == "task.updated" and d.get("state") in {"done", "stopped"}:
+            notes = d.get("notes") or []
+            last = notes if isinstance(notes, str) else (notes[-1] if notes else "")
+            if d["state"] == "done" and self.pretended:
+                self.say("kiwi", "I'm in Preview, comrade, so I didn't actually do that. I would "
+                         + ", then ".join(self.pretended[:4]) + ". Flip the switch to Act and ask me again.")
+            elif d["state"] == "done" and self.summary and self.summary != self.last_said:
+                self.say("kiwi", self.summary)
+            elif d["state"] == "stopped" and last and last != self.last_error:
+                self.say("info", last)
+            if d["state"] == "done":
+                self.end("done")
+            elif self.kill.stopped:
+                self.end("stopped")
+            elif self.denied:
+                self.end("denied")
+            elif self.last_error:
+                self.end("fatal")
+            else:
+                self.end("stuck", last or "the task stopped before it was finished")
+        elif kind == "computer.label.updated":
+            label = d.get("label")
+            if label == "Paused" or (label == "Listening" and d.get("detail")):
+                if d.get("detail"):
+                    self.say("info", d["detail"])
+                self.finished.set()
+
+    async def reader(self) -> None:
+        async for raw in self.ws:
+            if isinstance(raw, str):
+                await self.handle(json.loads(raw))
+        self.finished.set()
+
+    async def create_session(self, shot: Shot) -> None:
+        nonce = secrets.token_hex(32)
+        modes = [PREVIEW] if self.mode == PREVIEW else [PREVIEW, ACT]
+        data = {
+            "client": "kiwi-windows/0.1",
+            "displays": [{"id": 1, "width_pt": shot.screen_w, "height_pt": shot.screen_h, "scale": 1,
+                          "origin": [shot.left, shot.top]}],
+            "modes": modes,
+            "mode": self.mode,
+            "input_backend": "sendinput" if self.mode == ACT else "dry-run",
+            "capture": "screen",
+            "capabilities": [],
+            "confirmations": True,
+            "platform": "windows",
+            "owner_nonce": nonce,
+            "owner_proof": owner_proof(self.token, OWNER_APP_ROLE, nonce),
+        }
+        if self.mode == ACT:
+            data["drive_consent"] = True
+        await self.send("session.create", data)
+        async with asyncio.timeout(15):
+            reply = json.loads(await self.ws.recv())
+        d = reply.get("data", {})
+        expected = owner_proof(self.token, OWNER_BRAIN_ROLE, nonce)
+        if reply.get("type") != "session.created" or not hmac.compare_digest(str(d.get("owner_proof", "")), expected):
+            raise RuntimeError("That is not the brain Kiwi started, so Kiwi sent it nothing.")
+        self.session = d["session"]
+
+    async def run(self, text: str, replay: bool = False) -> None:
+        self.loop = asyncio.get_running_loop()
+        if self.mode == ACT:
+            if self.monitor_factory is None:
+                raise RuntimeError("Act mode needs the input monitor")
+            self.monitor = self.monitor_factory(self.kill, self.on_user_input, lambda: self.stop("Esc pressed twice"))
+            if self.monitor.error:
+                # Without Esc-twice there is no kill switch, so no acting.
+                raise RuntimeError(f"Kiwi will not act without its stop key: {self.monitor.error}")
+        tasks: list[asyncio.Task] = []
+        if self.log_dir is not None:
+            self.log_dir.mkdir(parents=True, exist_ok=True)
+            name = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2) + ".jsonl"
+            self.log_file = open(self.log_dir / name, "w", encoding="utf-8")
+            self.record("task", text=text, mode=self.mode)
+        try:
+            async with connect(self.url, max_size=8 << 20, proxy=None) as ws:
+                self.ws = ws
+                await self.create_session(await asyncio.to_thread(self.grab))
+                tasks = [asyncio.create_task(c) for c in (self.reader(), self.capture_loop(), self.worker())]
+                async with asyncio.timeout(15):
+                    await self.first_frame.wait()
+                await self.send("input.text.append", {"text": text, "replay": True} if replay else {"text": text})
+                done = asyncio.create_task(self.finished.wait())
+                tasks.append(done)
+                ended, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for t in ended:
+                    if not t.cancelled() and t.exception():
+                        raise t.exception()
+                if not self.finished.is_set():
+                    await done
+                if self.kill.stopped:
+                    self.outcome = "stopped"
+                    self.say("info", self.kill.reason or "Stopped")
+                    try:
+                        await self.send("computer.input.nack", {"scope": "escape", "cmd_ids": [], "released": []})
+                    except Exception:
+                        pass
+        finally:
+            for t in tasks:
+                t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            if self.executor is not None:
+                self.executor.release_all()
+            if self.monitor is not None:
+                self.monitor.stop()
+            if self.log_file is not None:
+                self.log_file.close()
+                self.log_file = None

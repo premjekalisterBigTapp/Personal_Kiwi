@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=65"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kiwi-assistant"
+version = "0.1.0"
+description = "Kiwi: a voice and screen assistant for Windows, built on Freefall (MIT)"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+  "mcp==1.30.0",
+  "httpx==0.29.0",
+  "anyio==4.16.0",
+  "websockets==15.0.1",
+  "python-socks==3.2.2",
+  "msgpack==1.2.4",
+  "pillow>=11,<14",
+  "mss==10.2.0",
+  "cryptography>=43",
+  "psutil>=6",
+  "pywebview>=6,<7",
+]
+
+[project.optional-dependencies]
+voice = ["sounddevice==0.5.6"]
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+freefall = ["tested_models.json", "update_keys.json"]
+kiwi = ["ui/*.html", "ui/*.ico", "ui/*.jpg"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
