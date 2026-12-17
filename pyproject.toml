@@ -20,6 +20,7 @@ dependencies = [
   "cryptography>=43",
   "psutil>=6",
   "pywebview>=6,<7",
+  "uiautomation>=2.0.18,<3",
 ]
 
 [project.optional-dependencies]

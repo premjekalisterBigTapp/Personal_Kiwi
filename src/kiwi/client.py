@@ -30,7 +30,7 @@ from freefall.commands import Command, parse_line
 from freefall.safety.killswitch import KillSwitch
 from freefall.server import OWNER_APP_ROLE, OWNER_BRAIN_ROLE, owner_proof
 
-from . import launcher, privacy, stuck
+from . import controls, launcher, privacy, stuck
 
 PREVIEW = "dry-run"
 ACT = "drive"
@@ -72,12 +72,41 @@ class Shot:
     screen_h: int
 
 
-def grab_primary() -> Shot:
+def pick_monitor(rect: tuple[int, int, int, int] | None, monitors: list[dict]) -> dict:
+    """The monitor showing most of `rect` (left, top, right, bottom), else the main one."""
+    main = next((m for m in monitors if m.get("is_primary")), monitors[0])
+    if rect is None:
+        return main
+
+    def overlap(m: dict) -> int:
+        w = min(rect[2], m["left"] + m["width"]) - max(rect[0], m["left"])
+        h = min(rect[3], m["top"] + m["height"]) - max(rect[1], m["top"])
+        return max(0, w) * max(0, h)
+
+    best = max(monitors, key=overlap)
+    return best if overlap(best) > 0 else main
+
+
+def front_window_rect() -> tuple[int, int, int, int] | None:
+    import ctypes
+    from ctypes import wintypes
+
+    u = ctypes.WinDLL("user32")
+    u.GetForegroundWindow.restype = wintypes.HWND
+    h = u.GetForegroundWindow()
+    r = wintypes.RECT()
+    if not h or not u.GetWindowRect(wintypes.HWND(h), ctypes.byref(r)):
+        return None
+    return r.left, r.top, r.right, r.bottom
+
+
+def grab_screen() -> Shot:
+    """A screenshot of the monitor the user is working on: the one with the front window."""
     import mss
     from PIL import Image
 
-    with mss.mss() as sct:
-        mon = sct.monitors[1]
+    with mss.MSS() as sct:
+        mon = pick_monitor(front_window_rect(), sct.monitors[1:])
         before = privacy.snapshot()
         raw = sct.grab(mon)
     img = privacy.protect(Image.frombytes("RGB", raw.size, raw.rgb), (mon["left"], mon["top"]), before)
@@ -102,7 +131,7 @@ class TaskRunner:
         say: Callable[[str, str], None],
         confirm: Callable[[str, float], Awaitable[bool]],
         backend=None,
-        grab: Callable[[], Shot] = grab_primary,
+        grab: Callable[[], Shot] = grab_screen,
         monitor_factory=None,
         log_dir: Path | None = None,
         launch: Callable[[str], str] = launcher.launch,
@@ -111,7 +140,9 @@ class TaskRunner:
         on_click: Callable[[float, float], None] = lambda x, y: None,
         refusal: Callable[[tuple[float, float] | None], str | None] = lambda point: None,
         memory: str = "",
+        read_controls: Callable[[], list] = lambda: [],
     ):
+        self.read_controls = read_controls
         self.refusal, self.memory = refusal, memory
         self.url, self.token, self.mode = url, token, mode
         self.cursor, self.before_pointer, self.on_click = cursor, before_pointer, on_click
@@ -374,6 +405,17 @@ class TaskRunner:
             self.first_frame.set()
             await asyncio.sleep(FRAME_EVERY_S)
 
+    async def controls_loop(self) -> None:
+        sent: list[str] | None = None
+        while not self.finished.is_set():
+            found = await asyncio.to_thread(self.read_controls)
+            shot = next(reversed(self.frames.values()), None)
+            listed = controls.lines(found, shot) if shot else []
+            if listed != sent and (listed or sent):
+                sent = listed
+                await self.send("client.state", {"held": [], "pointer": {"x": 0, "y": 0}, "kiwi_controls": listed})
+            await asyncio.sleep(1.0)
+
     async def handle(self, msg: dict) -> None:
         kind, d = msg.get("type"), msg.get("data", {})
         if kind in {"say", "error", "task.updated", "confirm.request", "computer.safety.finished"}:
@@ -478,6 +520,7 @@ class TaskRunner:
                 # Without Esc-twice there is no kill switch, so no acting.
                 raise RuntimeError(f"Kiwi will not act without its stop key: {self.monitor.error}")
         tasks: list[asyncio.Task] = []
+        tasks_extra: list[asyncio.Task] = []  # helpers whose ending does not end the task
         if self.log_dir is not None:
             self.log_dir.mkdir(parents=True, exist_ok=True)
             name = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2) + ".jsonl"
@@ -490,6 +533,9 @@ class TaskRunner:
                 tasks = [asyncio.create_task(c) for c in (self.reader(), self.capture_loop(), self.worker())]
                 async with asyncio.timeout(15):
                     await self.first_frame.wait()
+                if self.mode == ACT:
+                    looker = asyncio.create_task(self.controls_loop())
+                    tasks_extra.append(looker)
                 if self.memory:
                     await self.send("memory.set", {"text": self.memory[:2000]})
                 await self.send("input.text.append", {"text": text, "replay": True} if replay else {"text": text})
@@ -509,9 +555,9 @@ class TaskRunner:
                     except Exception:
                         pass
         finally:
-            for t in tasks:
+            for t in tasks + tasks_extra:
                 t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.gather(*tasks, *tasks_extra, return_exceptions=True)
             if self.executor is not None:
                 self.executor.release_all()
             if self.monitor is not None:

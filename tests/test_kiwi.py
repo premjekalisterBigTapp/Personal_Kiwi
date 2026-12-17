@@ -926,3 +926,73 @@ def test_esc_beats_a_correction(tmp_path):
     a._answer_correction("no, the second one")
     a.cancelled.set()
     assert a._take_correction() is None
+
+
+# ---- two monitors
+
+
+MAIN = {"left": 0, "top": 0, "width": 1920, "height": 1200, "is_primary": True}
+ABOVE = {"left": 0, "top": -1080, "width": 1920, "height": 1080, "is_primary": False}
+
+
+@pytest.mark.parametrize("rect, expected", [
+    ((100, 100, 900, 700), MAIN), ((100, -900, 900, -200), ABOVE), ((100, -900, 900, 100), ABOVE),
+    (None, MAIN), ((-9000, -9000, -8000, -8000), MAIN),
+])
+def test_she_looks_at_the_monitor_with_the_front_window(rect, expected):
+    from kiwi.client import pick_monitor
+
+    assert pick_monitor(rect, [MAIN, ABOVE]) is expected
+
+
+def test_a_click_on_the_upper_monitor_lands_there():
+    from freefall.act.mapping import Mapping
+    from freefall.commands import parse_line
+
+    inputs = Input()
+    runner = TaskRunner("", "", ACT, lambda *a: None, None, backend=inputs)
+    asyncio.run(runner._post(parse_line("click 640 360"), Mapping(1280, 720, 0, -1080, 1920, 1080)))
+    down = next(e for e in inputs.events if e.kind == "mouse_down")
+    assert abs(down.x - 960) < 3 and abs(down.y + 540) < 3
+
+
+# ---- real controls
+
+
+def test_controls_are_placed_in_screenshot_pixels():
+    from kiwi import controls
+
+    shot = Shot(b"", 1280, 720, 0, -1080, 1920, 1080)
+    found = [controls.Control("button", "Save", 960, -540), controls.Control("button", "Elsewhere", 500, 500)]
+    assert controls.lines(found, shot) == ['button "Save" at 640 360']
+
+
+def test_controls_reach_the_model(run_task, monkeypatch):
+    from kiwi import controls
+
+    bodies = []
+    original = Model.__init__
+
+    def spy(self, replies):
+        original(self, ["wait 2500", *replies])
+        handler = self.server.RequestHandlerClass
+        post = handler.do_POST
+
+        def do_POST(h):
+            body = h.rfile.read(int(h.headers["content-length"]))
+            bodies.append(body.decode("utf-8", "replace"))
+            real, h.rfile = h.rfile, io.BytesIO(body)
+            try:
+                post(h)
+            finally:
+                h.rfile = real
+
+        handler.do_POST = do_POST
+
+    monkeypatch.setattr(Model, "__init__", spy)
+
+    def arm(runner):
+        runner.read_controls = lambda: [controls.Control("button", "Nationalise", 640, 400)]
+
+    run_task(ACT, ["click 320 200", 'done "clicked"'], on_make=arm)
+    assert any("Nationalise" in b for b in bodies[1:]), bodies

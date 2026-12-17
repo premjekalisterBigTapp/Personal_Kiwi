@@ -25,10 +25,10 @@ from freefall.act.interrupt import UserInputMonitor
 from freefall.act.windows import WindowsBackend
 from freefall.safety.killswitch import KillSwitch
 
-from . import config, launcher, privacy, single, speak, stuck, usage, voice
+from . import config, controls, launcher, privacy, single, speak, stuck, usage, voice
 from .history import History, memory_command
 from .brain import Brain
-from .client import ACT, PREVIEW, TaskRunner
+from .client import ACT, PREVIEW, TaskRunner, front_window_rect, pick_monitor
 from .hotkey import TalkKey
 
 UI_FILE = Path(__file__).parent / "ui" / "index.html"
@@ -111,7 +111,7 @@ def grab_detailed() -> bytes:
     from PIL import Image
 
     with mss.MSS() as sct:
-        mon = sct.monitors[1]
+        mon = pick_monitor(front_window_rect(), sct.monitors[1:])
         before = privacy.snapshot()
         raw = sct.grab(mon)
     img = privacy.protect(Image.frombytes("RGB", raw.size, raw.rgb), (mon["left"], mon["top"]), before)
@@ -525,7 +525,7 @@ class App:
             backend=WindowsBackend() if mode == ACT else None,
             monitor_factory=start_monitor, log_dir=config.DATA_DIR / "runs",
             cursor=cursor_position, before_pointer=self._dodge, on_click=self.ring.pulse, refusal=privacy.refusal,
-            memory=self.memory,
+            memory=self.memory, read_controls=controls.read,
         )
         self.runner.history = self.done_so_far
         return self.runner
