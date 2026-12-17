@@ -25,7 +25,8 @@ from freefall.act.interrupt import UserInputMonitor
 from freefall.act.windows import WindowsBackend
 from freefall.safety.killswitch import KillSwitch
 
-from . import config, controls, launcher, privacy, single, speak, stuck, usage, voice
+from . import config, controls, launcher, privacy, single, speak, stuck, usage, voice, wake
+from .assistant import Assistant
 from .history import History, memory_command
 from .brain import Brain
 from .client import ACT, PREVIEW, TaskRunner, front_window_rect, pick_monitor
@@ -212,6 +213,9 @@ class Api:
     def pip(self):
         self._app.enter_pip()
 
+    def set_wake(self, on):
+        self._app.set_wake(on is True)
+
     def history(self, query):
         return self._app.history.search(str(query or ""))
 
@@ -232,6 +236,14 @@ class App:
         self.recording = False
         self.ring = Ring()
         self.history = History()
+        self.assistant = Assistant()
+        self.closed = threading.Event()
+        self.speaking = False
+        self.listener = wake.Listener(
+            on_wake=lambda: threading.Thread(target=self._woken, daemon=True).start(),
+            paused=lambda: self.recording or self.speaking,
+            on_status=lambda m: self.say("info", m),
+        )
         self.memory = ""  # what the model is told about the past, for the task in hand
         self.correction: concurrent.futures.Future | None = None  # set while the user is changing course
         self.done_so_far: list[str] = []
@@ -394,7 +406,40 @@ class App:
         self._js(self.window, "voice", (on,))
 
     def _speaking(self, on: bool) -> None:
+        self.speaking = on  # she must not wake herself up
         self.js("speaking", on)
+
+    def set_wake(self, on: bool) -> None:
+        if on:
+            self.listener.start()
+        else:
+            self.listener.stop()
+        self._js(self.window, "wake", (on,))
+
+    def _woken(self) -> None:
+        """"Hey Kiwi" was heard: record until the user stops talking."""
+        if self.recording or self.pending is not None:
+            return
+        self.mic_down(background=True)
+        if not self.recording:
+            return
+        end = wake.EndOfSpeech()
+        t0 = time.monotonic()
+        while self.recording and not end.done(time.monotonic() - t0, self.recorder.level):
+            time.sleep(0.05)
+        self.mic_up()
+        if not self.busy and not self.pinned:
+            self.show_full()
+
+    def _speak_up(self) -> None:
+        """Reminders and meetings: the things she says without being asked."""
+        while not self.closed.wait(15):
+            if self.busy or self.recording:
+                continue
+            for line in self.assistant.unprompted():
+                if not self.pinned:
+                    self.show_full()
+                self.say("kiwi", line)
 
     def _speech_level(self, level: float) -> None:
         if not self.recording:
@@ -421,6 +466,9 @@ class App:
         self._create_pip()
         if self.talk_key is None:
             threading.Thread(target=self._warm_up, daemon=True).start()
+            threading.Thread(target=self._speak_up, daemon=True).start()
+            if config.value("KIWI_WAKE_WORD", "off").strip().lower() in {"on", "true", "1", "yes"}:
+                self.set_wake(True)
             self.recorder.warm_up()
             self.talk_key = TalkKey(lambda: self.mic_down(background=True), self.mic_up).start()
             if self.talk_key.error:
@@ -510,7 +558,7 @@ class App:
         self.memory = self.history.context()  # before this request is added to it
         self.spoke = False
         self.say("you", text)
-        if reply := memory_command(text, self.history):
+        if reply := memory_command(text, self.history) or self.assistant.answer(text):
             self.busy = False
             self.say("kiwi", reply)
             return
@@ -678,7 +726,8 @@ class App:
 
     def heard(self, text: str) -> None:
         """A transcribed request. Risky ones in Act are confirmed first."""
-        if self.mode != ACT or not needs_read_back(text):
+        local = text.strip().lower().startswith(("remind me", "remember", "forget", "find", "where", "what"))
+        if self.mode != ACT or local or not needs_read_back(text):
             self.submit(text, spoken=True)
             return
 
@@ -699,6 +748,8 @@ class App:
 
     def shutdown(self) -> None:
         self.cancelled.set()
+        self.closed.set()
+        self.listener.stop()
         self.speaker.hush()
         if self.runner is not None:
             self.runner.stop("Kiwi was closed")

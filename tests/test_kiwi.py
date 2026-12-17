@@ -996,3 +996,145 @@ def test_controls_reach_the_model(run_task, monkeypatch):
 
     run_task(ACT, ["click 320 200", 'done "clicked"'], on_make=arm)
     assert any("Nationalise" in b for b in bodies[1:]), bodies
+
+
+# ---- hey kiwi
+
+
+@pytest.mark.parametrize("text, woke", [
+    ("hey kiwi", True), ("[unk] hey kiwi [unk]", True), ("kiwi [unk] [unk]", False),
+    ("[unk] kiwi [unk] [unk]", False), ("hey [unk] [unk]", False), ("[unk]", False),
+])
+def test_wake_phrase(text, woke):
+    from kiwi.wake import is_wake
+
+    assert is_wake(text) is woke
+
+
+def test_listening_ends_after_a_pause():
+    from kiwi.wake import EndOfSpeech
+
+    e = EndOfSpeech()
+    assert not e.done(0.5, 0.0)
+    assert not e.done(1.0, 0.4)
+    assert not e.done(2.0, 0.0)
+    assert e.done(2.4, 0.0)
+
+
+def test_listening_gives_up_if_nothing_is_said():
+    from kiwi.wake import EndOfSpeech
+
+    e = EndOfSpeech()
+    assert not e.done(5.0, 0.0)
+    assert e.done(6.1, 0.0)
+
+
+# ---- reminders, calendar, files
+
+
+import datetime as _dt
+
+IST = _dt.timezone(_dt.timedelta(hours=5, minutes=30))
+NOW = _dt.datetime(2026, 12, 17, 14, 30, tzinfo=IST)
+
+
+@pytest.mark.parametrize("text, due, what", [
+    ("Remind me in 10 minutes to call Ravi", (14, 40), "call Ravi"),
+    ("remind me to stretch in half an hour", (15, 0), "stretch"),
+    ("Remind me at 5 pm to submit the timesheet.", (17, 0), "submit the timesheet"),
+    ("Remind me to leave at 4:15", (16, 15), "leave"),
+    ("Hey Kiwi, remind me in two hours about the demo", (16, 30), "the demo"),
+])
+def test_reminders_are_understood(text, due, what):
+    from kiwi.assistant import parse_reminder
+
+    when, said = parse_reminder(text, NOW)
+    assert (when.hour, when.minute) == due and said == what
+
+
+@pytest.mark.parametrize("text", ["open notepad", "remind me how to use excel", "play that video"])
+def test_not_reminders(text):
+    from kiwi.assistant import parse_reminder
+
+    assert parse_reminder(text, NOW) is None
+
+
+def test_a_reminder_fires_once(tmp_path):
+    from kiwi.assistant import Reminders
+
+    r = Reminders(tmp_path / "r.db")
+    r.add(NOW, "call Ravi")
+    assert r.take_due(NOW.timestamp() - 1) == []
+    assert r.take_due(NOW.timestamp() + 1) == ["call Ravi"]
+    assert r.take_due(NOW.timestamp() + 1) == []
+
+
+ICS = b"""BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:test
+BEGIN:VEVENT
+UID:1
+DTSTART:20261217T093400Z
+DTEND:20261217T100000Z
+SUMMARY:Standup
+END:VEVENT
+BEGIN:VEVENT
+UID:2
+DTSTART:20261210T113000Z
+DTEND:20261210T120000Z
+RRULE:FREQ=WEEKLY
+SUMMARY:Demo
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+def test_whats_my_day_like(monkeypatch, tmp_path):
+    from kiwi.assistant import Assistant, Calendar, Reminders
+
+    monkeypatch.setenv("KIWI_CALENDAR_URL", "https://example.test/cal.ics")
+    a = Assistant(Reminders(tmp_path / "r.db"), Calendar(fetch=lambda url: ICS))
+    reply = a.answer("What's my day like?", now=NOW)
+    assert "2 things today" in reply and "3:04 PM, Standup" in reply and "5:00 PM, Demo" in reply
+
+
+def test_she_mentions_a_meeting_once_when_it_is_close(monkeypatch):
+    from kiwi.assistant import Calendar
+
+    monkeypatch.setenv("KIWI_CALENDAR_URL", "https://example.test/cal.ics")
+    c = Calendar(fetch=lambda url: ICS)
+    assert c.due_soon(NOW) == []
+    close = NOW.replace(hour=14, minute=59)
+    assert c.due_soon(close) == ["Sir, Standup starts in 5 minutes."]
+    assert c.due_soon(close) == []
+
+
+def test_no_calendar_link_is_explained(monkeypatch, tmp_path):
+    from kiwi.assistant import Assistant, Reminders
+
+    monkeypatch.setenv("KIWI_CALENDAR_URL", "")
+    assert "KIWI_CALENDAR_URL" in Assistant(Reminders(tmp_path / "r.db")).answer("what's on my calendar today", now=NOW)
+
+
+def test_calendar_links_must_be_https(monkeypatch):
+    from kiwi.assistant import calendar_urls
+
+    monkeypatch.setenv("KIWI_CALENDAR_URL", "file:///C:/x.ics, http://plain/x.ics, webcal://ok.test/a.ics")
+    assert calendar_urls() == ["https://ok.test/a.ics"]
+
+
+def test_finding_files(tmp_path):
+    from kiwi.assistant import find_files
+
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / "Q3 budget final.xlsx").write_text("x")
+    (tmp_path / "holiday.jpg").write_text("x")
+    assert [p.name for p in find_files("budget", [tmp_path])] == ["Q3 budget final.xlsx"]
+    assert find_files("unicorn", [tmp_path]) == []
+
+
+@pytest.mark.parametrize("text", ["open notepad", "play lo-fi music", "find a good restaurant on google maps"])
+def test_ordinary_requests_go_to_the_model(text, tmp_path):
+    from kiwi.assistant import Assistant, Reminders
+
+    assert Assistant(Reminders(tmp_path / "r.db")).answer(text, now=NOW) is None

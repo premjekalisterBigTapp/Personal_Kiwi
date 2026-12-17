@@ -14,15 +14,20 @@ You need Windows 10 or 11, [Python 3.11+](https://www.python.org/downloads/) and
 
 ## Using it
 
-- **Preview** (the default): Kiwi tells you what it would do. It does not click or type.
-- **Act**: Kiwi uses your mouse and keyboard. Its window hides while it works.
-- **To stop it**, press **Esc twice**. Moving the mouse or typing while it is in the middle of an action also stops it.
-- Before something risky, such as sending or deleting, Kiwi asks you first.
-- **Mini window:** while she works, Kiwi shrinks to a small floating window with mic, mute and stop. You can also shrink her yourself with the button next to the speaker.
-- **Kiwi talks back**, with a comrade's personality. The speaker button mutes her, and she stops talking as soon as you start. The personality is only in how she speaks to you, not in anything she types or writes for you. Her voice is AI-generated.
-- **If Kiwi gets stuck** (it repeats itself, its actions fail, or nothing changes), it shows a full-detail screenshot to a stronger model and tries again. If that doesn't help, it shows you what it sees and asks what to do.
+- **Preview** (the default): Kiwi tells you what she would do. She does not click or type.
+- **Act**: she uses your mouse and keyboard, and shrinks to a small floating window while she works.
+- **To stop her**, press **Esc twice**. **To change course**, hold Ctrl + Space while she works and say what you want instead.
+- **To talk**, hold Ctrl + Space, hold the mic button, or turn on the ear button and say **"Hey Kiwi"**.
+- She talks back. The speaker button mutes her. Her voice is AI-generated.
+- She remembers the conversation, and anything you tell her to: *"Remember that I use Chrome"*, *"Forget Chrome"*. The clock button opens your history.
+- Before something risky, she asks first. A spoken request to send, delete or buy something is read back to you before she starts.
+- If she gets stuck, a stronger model looks at the screen. If that doesn't help, she asks you.
 
-Start with something harmless: *"Open Notepad and type hello from Kiwi"*.
+Things she does without touching the screen:
+
+- *"Remind me in 20 minutes to call Ravi"*
+- *"Find my budget file"* (Desktop, Documents, Downloads)
+- *"What's my day like?"*, and a heads-up five minutes before a meeting (needs `KIWI_CALENDAR_URL`)
 
 ## Settings
 
@@ -31,21 +36,25 @@ All in `.env`. Only the key is required.
 | Setting | Default | What it is |
 |---|---|---|
 | `OPENAI_API_KEY` | | your key |
+| `KIWI_BLOCKED_APPS` | password managers, Teams, Outlook, WhatsApp, Signal, Remote Desktop, Windows Security, `.env` | apps she must never look at or touch |
+| `KIWI_DAILY_LIMIT` | `500` | most calls to OpenAI in a day. `0` = no limit |
+| `KIWI_WAKE_WORD` | `off` | listen for "Hey Kiwi" as soon as she opens |
+| `KIWI_CALENDAR_URL` | | private iCal link to your calendar |
 | `KIWI_MODEL` | `openai:gpt-6.1-terra` | the model that looks at the screen and plans |
 | `KIWI_SAFETY_MODEL` | `openai:gpt-6-luna` | the model that judges whether an action is risky |
-| `KIWI_VOICE_MODEL` | `gpt-4o-mini-transcribe` | speech to text. Set to `whisper-1` to use Whisper |
+| `KIWI_STUCK_MODEL` | `gpt-6.3-astra` | the stronger model for when she is stuck |
+| `KIWI_VOICE_MODEL` | `gpt-4o-mini-transcribe` | speech to text. `whisper-1` also works |
 | `KIWI_TTS_VOICE` | `coral` | her voice. Others include `nova`, `shimmer`, `sage` |
 | `KIWI_TTS_MODEL` | `gpt-4o-mini-tts` | text to speech |
-| `KIWI_STUCK_MODEL` | `gpt-6.3-astra` | the stronger model that takes a look when Kiwi is stuck |
 
 ## Privacy and limits
 
-- **While a task runs, screenshots of your main display are sent to OpenAI**, along with your request. Voice recordings go to OpenAI for transcription, and Kiwi's replies go to OpenAI to be spoken. Close anything you don't want it to see.
-- Kiwi does not black out password fields or other private content in those screenshots.
-- It sees and controls the **main display only**.
-- It can't control apps running as administrator, and Esc twice may not register while one is focused.
-- Each task's steps, including text Kiwi types, are logged on your computer in `data\runs\`. Delete that folder whenever you like.
-- It can make mistakes. Watch it in Act mode, and keep it away from banking and anything you can't undo.
+- **While a task runs, screenshots of the monitor you are working on are sent to OpenAI**, with your request, the recent conversation, things you asked her to remember, and the names of the buttons in the front window.
+- Windows belonging to apps in `KIWI_BLOCKED_APPS` are painted black before a screenshot is sent, and she will not click or type in them. Matching is by program name and window title, so it is a strong safeguard and not a guarantee.
+- "Hey Kiwi" is detected on your computer (a 40 MB model, downloaded the first time). Audio goes to OpenAI only after that, or while you hold the talk key.
+- History, memory and reminders are in `data\history.db` on your computer. Task logs, including text she types, are in `data\runs\`.
+- She can't control apps running as administrator, and Esc twice may not register while one is focused.
+- She can make mistakes. Watch her in Act mode, and keep her away from banking and anything you can't undo.
 
 ## Layout
 

@@ -30,6 +30,7 @@
     box-shadow: 0 0 22px rgba(47,229,138,.16), inset 0 1px 0 rgba(255,255,255,.1), inset 0 0 40px rgba(47,229,138,.05);
   }
   header { display: flex; align-items: center; justify-content: space-between; }
+  header .voice { width: 31px; height: 31px; flex: none; }
   .brand { letter-spacing: .42em; font-weight: 600; font-size: 13px; color: var(--emerald); text-shadow: 0 0 12px rgba(47,229,138,.8); }
   .voice {
     margin-left: auto; margin-right: 8px; width: 34px; height: 34px; border-radius: 50%; cursor: pointer;
@@ -41,7 +42,7 @@
   .voice.off .slash { display: block; }
   .voice.off .waves { display: none; }
   .mode {
-    position: relative; display: grid; grid-template-columns: 1fr 1fr; width: 174px; padding: 3px;
+    position: relative; display: grid; grid-template-columns: 1fr 1fr; width: 156px; flex: none; padding: 3px;
     border-radius: 99px; background: rgba(0,0,0,.4); border: 1px solid rgba(255,255,255,.1);
   }
   .mode i {
@@ -132,6 +133,7 @@
   #send { background: linear-gradient(135deg, #14905a, var(--emerald)); box-shadow: 0 0 16px rgba(47,229,138,.6); }
   body.working #send { opacity: .35; pointer-events: none; }
   #history .card { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+  #history-search { flex: none; }
   #history-list { flex: 1; min-height: 0; overflow-y: auto; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; user-select: text; }
   #history-list::-webkit-scrollbar { width: 5px; }
   #history-list::-webkit-scrollbar-thumb { background: rgba(47,229,138,.25); border-radius: 9px; }
@@ -165,7 +167,10 @@
   <div class="glass">
     <header>
       <div class="brand">KIWI</div>
-      <button type="button" class="voice" id="past" title="History" style="margin-right:6px">
+      <button type="button" class="voice off" id="ear" title='Listen for "Hey Kiwi"' style="margin-right:6px">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 5-4 5-4 9a3.5 3.5 0 0 1-6.5 1.8M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-1 2.2-1.8 3"/></svg>
+      </button>
+      <button type="button" class="voice" id="past" title="History" style="margin-left:0;margin-right:6px">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></svg>
       </button>
       <button type="button" class="voice" id="pip" title="Shrink to a mini window" style="margin-left:0;margin-right:6px">
@@ -259,6 +264,7 @@
       body.classList.toggle("listening", name === "listening");
       $("status").textContent = labels[name];
     },
+    wake(on) { $("ear").classList.toggle("off", !on); },
     voice(on) { $("voice").classList.toggle("off", !on); },
     speaking(on) {
       body.classList.toggle("speaking", on);
@@ -286,6 +292,7 @@
   });
   $("voice").onclick = () => api().set_voice($("voice").classList.contains("off"));
   $("pip").onclick = () => api().pip();
+  $("ear").onclick = () => api().set_wake($("ear").classList.contains("off"));
   $("form").onsubmit = e => {
     e.preventDefault();
     const t = $("text").value.trim();
