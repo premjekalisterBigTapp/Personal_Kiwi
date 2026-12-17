@@ -9,12 +9,12 @@ from typing import Callable, Iterator
 
 import httpx
 
-from . import config, voice
+from . import config, usage, voice
 
 RATE = 24_000  # what the API's `pcm` format is
 CHUNK = 2_400  # 50 ms of int16 mono: how quickly she can be cut off
 STYLE = (
-    "A confident young woman, a witty revolutionary comrade with a regal, Doctor Doom edge. "
+    "A confident young woman, a witty revolutionary with a regal, Doctor Doom edge. "
     "Dry humour, warm but commanding. Speak at a brisk, quick pace with no long pauses."
 )
 # One connection, kept open: a new TLS handshake per sentence costs about half a second.
@@ -27,6 +27,7 @@ def cache_path(text: str, settings: config.Settings):
 
 
 def synthesize(text: str, settings: config.Settings) -> Iterator[bytes]:
+    usage.count()
     with _client.stream(
         "POST",
         "https://api.openai.com/v1/audio/speech",

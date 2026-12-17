@@ -30,7 +30,7 @@ from freefall.commands import Command, parse_line
 from freefall.safety.killswitch import KillSwitch
 from freefall.server import OWNER_APP_ROLE, OWNER_BRAIN_ROLE, owner_proof
 
-from . import launcher, stuck
+from . import launcher, privacy, stuck
 
 PREVIEW = "dry-run"
 ACT = "drive"
@@ -78,8 +78,9 @@ def grab_primary() -> Shot:
 
     with mss.mss() as sct:
         mon = sct.monitors[1]
+        before = privacy.snapshot()
         raw = sct.grab(mon)
-    img = Image.frombytes("RGB", raw.size, raw.rgb)
+    img = privacy.protect(Image.frombytes("RGB", raw.size, raw.rgb), (mon["left"], mon["top"]), before)
     img.thumbnail((MAX_EDGE, MAX_EDGE))
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=70)
@@ -108,7 +109,9 @@ class TaskRunner:
         cursor: Callable[[], tuple[int, int] | None] = lambda: None,
         before_pointer: Callable[[list[tuple[float, float]]], None] = lambda points: None,
         on_click: Callable[[float, float], None] = lambda x, y: None,
+        refusal: Callable[[tuple[float, float] | None], str | None] = lambda point: None,
     ):
+        self.refusal = refusal
         self.url, self.token, self.mode = url, token, mode
         self.cursor, self.before_pointer, self.on_click = cursor, before_pointer, on_click
         self.log_dir, self.launch = log_dir, launch
@@ -260,6 +263,12 @@ class TaskRunner:
             events = plan_events(cmd, mapping, HeldState(list(ex.held.keys), ex.held.button))
         except Exception as exc:
             return str(exc)
+        if cmd.verb in {"click", "double", "drag", "scroll"}:
+            for e in events:
+                if e.x is not None and e.y is not None and (why := self.refusal((e.x, e.y))):
+                    return why
+        elif cmd.verb in {"type", "press", "hold"} and (why := self.refusal(None)):
+            return why
         if cmd.verb in POINTER_VERBS:
             points = [(e.x, e.y) for e in events if e.x is not None and e.y is not None]
             if points:
@@ -274,6 +283,8 @@ class TaskRunner:
             if self.kill.stopped or self.interrupted.is_set():
                 ex.release_all()
                 return "interrupted by the user"
+            if cmd.verb == "type" and (why := self.refusal(None)):
+                return why  # focus moved into a blocked app while typing
             if ev.kind == "sleep":
                 await asyncio.sleep(ev.ms / 1000)
                 continue
@@ -330,7 +341,7 @@ class TaskRunner:
                 self.history.append(wire["line"])
             self.record("command", line=wire.get("line"), ok=res["ok"], error=res.get("error"))
             if self.interrupted.is_set() and not self.kill.stopped:
-                self.say("info", "You seized the means of control, comrade, so I stopped.")
+                self.say("info", "You seized the means of control, Sir, so I stopped.")
                 await self.send("computer.input.nack", {"scope": "user-input", "cmd_ids": [wire["cmd_id"]], "released": []})
                 await self.send("computer.command.results", {"results": [res]})
                 self.end("interrupted")
@@ -399,7 +410,7 @@ class TaskRunner:
             notes = d.get("notes") or []
             last = notes if isinstance(notes, str) else (notes[-1] if notes else "")
             if d["state"] == "done" and self.pretended:
-                self.say("kiwi", "I'm in Preview, comrade, so I didn't actually do that. I would "
+                self.say("kiwi", "I'm in Preview, Sir, so I didn't actually do that. I would "
                          + ", then ".join(self.pretended[:4]) + ". Flip the switch to Act and ask me again.")
             elif d["state"] == "done" and self.summary and self.summary != self.last_said:
                 self.say("kiwi", self.summary)

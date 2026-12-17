@@ -48,7 +48,8 @@ class Brain:
         if exe.lower().endswith("pythonw.exe"):
             exe = exe[: -len("pythonw.exe")] + "python.exe"
         return [
-            exe, "-m", "freefall.cli", "serve",
+            exe, "-c", "import sys; from kiwi import usage; usage.install(); "
+            "from freefall.cli import main; sys.exit(main())", "serve",
             "--port", str(self.port),
             "--provider", self.settings.planner,
             "--decider", self.settings.decider,

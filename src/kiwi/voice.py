@@ -9,6 +9,8 @@ import wave
 
 import httpx
 
+from . import usage
+
 RATE = 16_000
 
 
@@ -77,6 +79,7 @@ def to_wav(pcm: bytes) -> bytes:
 
 
 def transcribe(wav: bytes, api_key: str, model: str) -> str:
+    usage.count()
     res = httpx.post(
         "https://api.openai.com/v1/audio/transcriptions",
         headers={"Authorization": f"Bearer {api_key}"},

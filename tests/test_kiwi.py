@@ -13,9 +13,18 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 from PIL import Image
 
-from kiwi import config, launcher, speak, stuck, voice
+from kiwi import config, launcher, privacy, speak, stuck, usage, voice
 from kiwi.brain import Brain
 from kiwi.client import ACT, PREVIEW, Shot, TaskRunner
+
+
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch, tmp_path):
+    """Tests never touch the real usage count, history or blocked-app list."""
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "data")
+    monkeypatch.setenv("KIWI_USAGE_DB", str(tmp_path / "usage.db"))
+    monkeypatch.setenv("KIWI_BLOCKED_APPS", privacy.DEFAULT_BLOCKED)
+    monkeypatch.setenv("KIWI_DAILY_LIMIT", "500")
 
 
 class Model:
@@ -526,16 +535,16 @@ def speaker(monkeypatch):
 
 def test_kiwi_speaks(speaker):
     s, out, asked = speaker
-    s.say("Done, comrade.")
+    s.say("Done, Sir.")
     s.wait()
-    assert asked == ["Done, comrade."]
+    assert asked == ["Done, Sir."]
     assert len(out.written) == 9600 and out.closed and not out.aborted
 
 
 def test_muted_kiwi_sends_nothing_to_openai(speaker):
     s, out, asked = speaker
     s.enabled = False
-    s.say("Done, comrade.")
+    s.say("Done, Sir.")
     s.wait()
     assert asked == [] and out.written == b""
 
@@ -567,27 +576,27 @@ def test_persona_is_in_kiwis_prompt_only():
 
     from freefall.brain import prompt
 
-    assert "comrade" in prompt._KIWI_PERSONA
+    assert "address the user as Sir" in prompt._KIWI_PERSONA
     assert "never appears in your work" in prompt._KIWI_PERSONA
-    assert not any("comrade" in p for p in prompt._PROMPTS.values())
+    assert not any("as Sir" in p for p in prompt._PROMPTS.values())
     assert "prompt += _KIWI_PERSONA" in inspect.getsource(prompt)
 
 
 def test_the_same_reply_is_not_said_twice(run_task):
-    _, said, _ = run_task(ACT, ['say "Hello, comrade."\ndone "Hello, comrade."'])
-    assert [text for kind, text in said if kind == "kiwi"] == ["Hello, comrade."]
+    _, said, _ = run_task(ACT, ['say "Hello, Sir."\ndone "Hello, Sir."'])
+    assert [text for kind, text in said if kind == "kiwi"] == ["Hello, Sir."]
 
 
 def test_preview_never_claims_it_did_something(run_task):
-    _, said, _ = run_task(PREVIEW, ['open "Notepad"', 'say "Notepad is open, comrade."\ndone "Opened Notepad."'])
+    _, said, _ = run_task(PREVIEW, ['open "Notepad"', 'say "Notepad is open, Sir."\ndone "Opened Notepad."'])
     spoken = [text for kind, text in said if kind == "kiwi"]
     assert len(spoken) == 1, said
     assert "didn't actually do that" in spoken[0] and "open Notepad" in spoken[0]
 
 
 def test_preview_can_still_answer_a_question(run_task):
-    _, said, _ = run_task(PREVIEW, ['say "I am Kiwi, comrade."\ndone "I am Kiwi, comrade."'])
-    assert [text for kind, text in said if kind == "kiwi"] == ["I am Kiwi, comrade."]
+    _, said, _ = run_task(PREVIEW, ['say "I am Kiwi, Sir."\ndone "I am Kiwi, Sir."'])
+    assert [text for kind, text in said if kind == "kiwi"] == ["I am Kiwi, Sir."]
 
 
 # ---- visible cursor
@@ -680,6 +689,136 @@ def test_stock_lines_are_generated_once(monkeypatch, tmp_path):
     out = FakeOutput()
     s = speak.Speaker(source=source, output=lambda: out)
     for _ in range(3):
-        s.say("On it, comrade.", cache=True)
+        s.say("On it, Sir.", cache=True)
         s.wait()
-    assert asked == ["On it, comrade."] and len(out.written) == 3 * 4800
+    assert asked == ["On it, Sir."] and len(out.written) == 3 * 4800
+
+
+# ---- blocked apps
+
+
+def win(exe, title, rect=(0, 0, 100, 100)):
+    return privacy.Window(exe, title, rect)
+
+
+@pytest.mark.parametrize("exe, title", [
+    ("ms-teams.exe", "Chat | Microsoft Teams"), ("olk.exe", "Mail"), ("chrome.exe", "Inbox - Outlook - Google Chrome"),
+    ("Bitwarden.exe", "Bitwarden"), ("mstsc.exe", "server01"), ("Code.exe", ".env - Kiwi - Visual Studio Code"),
+])
+def test_these_are_blocked(exe, title):
+    assert privacy.matches(win(exe, title), privacy.blocked_names())
+
+
+@pytest.mark.parametrize("exe, title", [
+    ("chrome.exe", "claude 101 - YouTube"), ("notepad.exe", "Untitled - Notepad"), ("steam.exe", "Steam"),
+    ("Code.exe", "environment.py - Visual Studio Code"),
+])
+def test_these_are_not_blocked(exe, title):
+    assert not privacy.matches(win(exe, title), privacy.blocked_names())
+
+
+def test_a_blocked_window_is_black_in_the_screenshot():
+    img = Image.new("RGB", (400, 300), "white")
+    stack = [win("ms-teams.exe", "Teams", (100, 100, 300, 250))]
+    privacy.black_out(img, (0, 0), stack, ["Teams"])
+    assert img.getpixel((200, 180)) == (0, 0, 0) and img.getpixel((50, 50)) == (255, 255, 255)
+
+
+def test_a_window_in_front_of_a_blocked_one_stays_visible():
+    img = Image.new("RGB", (400, 300), "white")
+    stack = [win("notepad.exe", "Notepad", (150, 120, 220, 200)), win("ms-teams.exe", "Teams", (100, 100, 300, 250))]
+    privacy.black_out(img, (0, 0), stack, ["Teams"])
+    assert img.getpixel((180, 150)) == (255, 255, 255) and img.getpixel((280, 230)) == (0, 0, 0)
+
+
+def test_masking_works_on_a_monitor_above_the_main_one():
+    img = Image.new("RGB", (400, 300), "white")
+    privacy.black_out(img, (0, -1080), [win("ms-teams.exe", "Teams", (100, -980, 300, -830))], ["Teams"])
+    assert img.getpixel((200, 180)) == (0, 0, 0)
+
+
+def test_no_screenshot_at_all_if_the_check_fails(monkeypatch):
+    def broken():
+        raise OSError("could not list windows")
+
+    monkeypatch.setattr(privacy, "visible_windows", broken)
+    with pytest.raises(OSError):
+        privacy.protect(Image.new("RGB", (10, 10)), (0, 0), [])
+
+
+def test_clicking_a_blocked_window_is_refused():
+    stack = lambda: [win("ms-teams.exe", "Teams", (0, 0, 500, 500)), win("notepad.exe", "Notepad", (0, 0, 2000, 2000))]
+    assert privacy.refusal((100, 100), stack)
+    assert privacy.refusal((900, 900), stack) is None
+
+
+@pytest.mark.parametrize("line", ["click 100 100", 'type "hello"', "press return"])
+def test_a_refused_line_posts_nothing(line):
+    from freefall.act.mapping import Mapping
+    from freefall.commands import parse_line
+
+    inputs = Input()
+    runner = TaskRunner("", "", ACT, lambda *a: None, None, backend=inputs, refusal=lambda point: "blocked")
+    error = asyncio.run(runner._post(parse_line(line), Mapping(640, 400, 0, 0, 640, 400)))
+    assert error == "blocked" and inputs.events == []
+
+
+def test_the_list_is_editable(monkeypatch):
+    monkeypatch.setenv("KIWI_BLOCKED_APPS", "Excel")
+    assert privacy.matches(win("EXCEL.EXE", "Book1 - Excel"), privacy.blocked_names())
+    assert not privacy.matches(win("ms-teams.exe", "Teams"), privacy.blocked_names())
+    monkeypatch.setenv("KIWI_BLOCKED_APPS", "")
+    assert privacy.blocked_names() == ()
+
+
+# ---- spending cap
+
+
+def test_the_daily_limit_stops_calls(monkeypatch):
+    monkeypatch.setenv("KIWI_DAILY_LIMIT", "3")
+    for _ in range(3):
+        usage.count()
+    with pytest.raises(usage.LimitReached):
+        usage.count()
+    assert usage.today() == 3
+
+
+def test_the_limit_can_be_switched_off(monkeypatch):
+    monkeypatch.setenv("KIWI_DAILY_LIMIT", "0")
+    for _ in range(20):
+        usage.count()
+
+
+def test_the_brains_calls_are_counted(monkeypatch):
+    import httpx
+
+    async def fake(self, request, *a, **k):
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", fake)
+    usage.install()
+
+    async def go():
+        async with httpx.AsyncClient() as c:
+            await c.get("https://api.openai.com/v1/models")
+            await c.get("http://127.0.0.1:9/")
+
+    asyncio.run(go())
+    assert usage.today() == 1
+
+
+# ---- misheard commands
+
+
+@pytest.mark.parametrize("text", ["Delete the draft", "send this to Ravi", "buy that laptop", "email my boss", "empty the recycle bin"])
+def test_risky_requests_are_read_back(text):
+    from kiwi.app import needs_read_back
+
+    assert needs_read_back(text)
+
+
+@pytest.mark.parametrize("text", ["open notepad", "play lo-fi music", "search YouTube for Claude", "what time is it"])
+def test_harmless_requests_are_not(text):
+    from kiwi.app import needs_read_back
+
+    assert not needs_read_back(text)

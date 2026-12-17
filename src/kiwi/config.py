@@ -27,6 +27,14 @@ def read_env_file(path: Path) -> dict[str, str]:
     return out
 
 
+def value(name: str, default: str) -> str:
+    """One setting, read fresh each time so edits to .env apply without a restart.
+    Unlike a key, a setting left empty on purpose stays empty."""
+    if name in os.environ:
+        return os.environ[name]
+    return read_env_file(ENV_FILE).get(name, default)
+
+
 @dataclass(frozen=True)
 class Settings:
     api_key: str

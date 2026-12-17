@@ -9,6 +9,7 @@ import ctypes
 import io
 import json
 import random
+import re
 import subprocess
 import sys
 import threading
@@ -24,7 +25,7 @@ from freefall.act.interrupt import UserInputMonitor
 from freefall.act.windows import WindowsBackend
 from freefall.safety.killswitch import KillSwitch
 
-from . import config, launcher, single, speak, stuck, voice
+from . import config, launcher, privacy, single, speak, stuck, usage, voice
 from .brain import Brain
 from .client import ACT, PREVIEW, TaskRunner
 from .hotkey import TalkKey
@@ -33,16 +34,27 @@ UI_FILE = Path(__file__).parent / "ui" / "index.html"
 PIP_FILE = UI_FILE.with_name("pip.html")
 POSITION_FILE = config.DATA_DIR / "window.json"
 
-GREETING = "I am Kiwi, comrade. Speak your will, or write it."
-ACK_LINES = ("On it, comrade.", "At once, comrade.", "Consider it seized.")
+GREETING = "I am Kiwi, Sir. Speak your will, or write it."
+ACK_LINES = ("On it, Sir.", "At once, Sir.", "Consider it seized, Sir.")
 
 DONE_LINES = (
-    "It is done, comrade. What next?",
-    "Another victory for the proletariat. What next, comrade?",
-    "The means have been seized. What's next, comrade?",
-    "Done, comrade. Ahead of the five-year plan.",
+    "It is done, Sir. What next?",
+    "Another victory for the proletariat, Sir. What next?",
+    "The means have been seized, Sir. What's next?",
+    "Done, Sir. Ahead of the five-year plan.",
 )
-STOCK_LINES = {GREETING, *ACK_LINES, *DONE_LINES, "Comrade, I need your permission for this one."}
+STOCK_LINES = {GREETING, *ACK_LINES, *DONE_LINES, "Sir, I need your permission for this one."}
+
+
+RISKY = re.compile(
+    r"\b(delet\w*|remov\w*|eras\w*|wip\w*|format\w*|uninstall\w*|empty|discard\w*|overwrit\w*|send\w*|e-?mail\w*|"
+    r"messag\w*|repl(y|ies)|forward\w*|post\w*|publish\w*|share\w*|submit\w*|buy\w*|purchas\w*|order\w*|pay\w*|"
+    r"transfer\w*|book\w*|cancel\w*|unsubscribe|shut ?down|restart|log ?out|sign ?out|install\w*)\b", re.I)
+
+
+def needs_read_back(text: str) -> bool:
+    """A spoken request that would be bad to get wrong is repeated back before it runs."""
+    return bool(RISKY.search(text))
 
 
 def clear_of(points, size: tuple[int, int], screen: tuple[int, int], at: tuple[int, int], margin: int = 24):
@@ -98,8 +110,10 @@ def grab_detailed() -> bytes:
     from PIL import Image
 
     with mss.MSS() as sct:
-        raw = sct.grab(sct.monitors[1])
-    img = Image.frombytes("RGB", raw.size, raw.rgb)
+        mon = sct.monitors[1]
+        before = privacy.snapshot()
+        raw = sct.grab(mon)
+    img = privacy.protect(Image.frombytes("RGB", raw.size, raw.rgb), (mon["left"], mon["top"]), before)
     img.thumbnail((2560, 2560))
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=85)
@@ -458,7 +472,7 @@ class App:
     async def confirm(self, summary: str, seconds: float) -> bool:
         if self.confirm_override is not None:
             return await self.confirm_override(summary, seconds)
-        self.speaker.say("Comrade, I need your permission for this one.", cache=True)
+        self.speaker.say("Sir, I need your permission for this one.", cache=True)
         return await self._question(lambda: self.js("confirm", summary), seconds) is True
 
     async def ask(self, question: str) -> str | None:
@@ -495,7 +509,7 @@ class App:
             url=self.brain.url, token=self.brain.token, mode=mode, say=self.say, confirm=self.confirm,
             backend=WindowsBackend() if mode == ACT else None,
             monitor_factory=start_monitor, log_dir=config.DATA_DIR / "runs",
-            cursor=cursor_position, before_pointer=self._dodge, on_click=self.ring.pulse,
+            cursor=cursor_position, before_pointer=self._dodge, on_click=self.ring.pulse, refusal=privacy.refusal,
         )
         return self.runner
 
@@ -587,11 +601,32 @@ class App:
                 return
             self.js("state", "idle")
             if text:
-                self.submit(text, spoken=True)
+                self.heard(text)
             else:
                 self.say("info", "I didn't catch anything.")
 
         threading.Thread(target=work, daemon=True).start()
+
+    def heard(self, text: str) -> None:
+        """A transcribed request. Risky ones in Act are confirmed first."""
+        if self.mode != ACT or not needs_read_back(text):
+            self.submit(text, spoken=True)
+            return
+
+        async def check() -> None:
+            was_pip = self.pinned
+            self.speaker.say(f"I heard: {text}. Shall I, Sir?")
+            ok = await self._question(lambda: self.js("confirm", f'I heard: "{text}"'), 30) is True
+            self.speaker.hush()
+            if was_pip:
+                self.show_pip()
+            if ok:
+                self.submit(text, spoken=True)
+            else:
+                self.say("kiwi", "Very well, Sir. I won't.")
+
+        self.cancelled.clear()
+        asyncio.run(check())
 
     def shutdown(self) -> None:
         self.cancelled.set()
