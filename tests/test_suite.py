@@ -389,3 +389,65 @@ def test_calls_are_logged_with_tokens_and_priced_when_known(monkeypatch, tmp_pat
     assert m["m"]["cost"] == pytest.approx((600 * 1.0 + 400 * 0.1 + 500 * 4.0) / 1e6)
     assert m["unknown-model"]["cost"] is None
     assert s["failed"] == 1 and s["top_tasks"][0]["task"] == "t1"
+
+
+def test_daily_series_is_zero_filled_and_recent_feed_is_newest_first(monkeypatch, tmp_path):
+    monkeypatch.setattr(usage, "PRICES_FILE", tmp_path / "none.json")
+    usage.record("answer", "m", {"input_tokens": 10, "output_tokens": 5}, 100, True, task="t1")
+    usage.record("answer", "m", {"input_tokens": 20, "output_tokens": 5}, 200, False, task="t1")
+    days = usage.daily(3)
+    assert len(days) == 3 and days[-1]["calls"] == 2 and days[-1]["failed"] == 1
+    assert days[0]["calls"] == 0 and days[0]["day"] < days[-1]["day"]
+    feed = usage.recent(5)
+    assert [c["ok"] for c in feed] == [False, True]
+    assert feed[0]["input"] == 20 and feed[0]["latency_ms"] == 200
+
+
+# ---- the role comes from the request
+
+
+ROLES_ = None
+
+
+def decide(text, last="general", model=None, docs=None):
+    roles, skills = catalog.load_roles(), catalog.load_skills()
+    never = lambda t, hint: pytest.fail(f"the model should not be asked: {t}")
+    return suite.decide(roles, skills, text, last, model or never, lambda role, t: role in (docs or ()))
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Draft a credit proposal for Acme Steel", ("credit-analyst", "document", "credit-proposal")),
+    ("Prepare the RFI response for Sahyadri Bank", ("bid-manager", "document", "rfi-response")),
+    ("Make a quotation for 12 months of support", ("bid-manager", "document", "gst-quote")),
+    ("Prepare a client brief for my meeting with Mehta Exports", ("rm-companion", "document", "rm-brief")),
+    ("open notepad", ("general", "screen", "")),
+])
+def test_role_and_route_from_the_words_alone(text, expected):
+    assert decide(text) == expected
+
+
+def test_a_shared_skill_stays_with_the_current_role():
+    assert decide("Write the minutes of meeting from these notes", last="credit-analyst") == \
+        ("credit-analyst", "document", "meeting-minutes")
+
+
+def test_a_clear_question_moves_to_the_role_that_owns_it():
+    asked = lambda t, hint: {"route": "answer", "skill": ""}
+    assert decide("What is the borrower's DSCR and current ratio?", model=asked)[0] == "credit-analyst"
+    assert decide("What are the gold loan interest rate and processing fees?", model=asked)[0] == "rm-companion"
+
+
+def test_an_unclear_follow_up_asks_the_model_with_the_last_role_as_a_hint():
+    hints = []
+
+    def model(text, hint):
+        hints.append(hint)
+        return {"role": hint, "route": "answer", "skill": ""}
+
+    assert decide("and what about last year?", last="credit-analyst", model=model) == ("credit-analyst", "answer", "")
+    assert hints == ["credit-analyst"]
+
+
+def test_the_model_cannot_pick_a_skill_the_role_lacks():
+    model = lambda text, hint: {"role": "rm-companion", "route": "document", "skill": "gst-quote"}
+    assert decide("sort this out please", model=model) == ("rm-companion", "answer", "")

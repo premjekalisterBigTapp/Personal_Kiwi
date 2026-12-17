@@ -3,6 +3,7 @@ name: rm-companion
 title: RM Companion
 description: A companion for a bank's relationship managers: product and policy answers, client briefs, meeting notes.
 skills: rm-brief, meeting-minutes
+keywords: client, customer, relationship manager, rm, product, scheme, eligibility, kyc, cross-sell, branch, account opening, deposit, fd, gold loan, home loan, personal loan, interest rate, rate card, fees, charges, call prep, client meeting, portfolio review
 grounded: true
 ---
 

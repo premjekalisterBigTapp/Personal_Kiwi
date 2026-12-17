@@ -230,8 +230,8 @@ class Api:
     def roles(self):
         return self._app.roles_info()
 
-    def set_role(self, name):
-        self._app.set_role(str(name))
+    def set_knowledge_role(self, name):
+        self._app.set_knowledge_role(str(name))
 
     def feedback(self, work_id, good, note=""):
         return suite.rate(int(work_id), good is True, str(note or ""))
@@ -269,7 +269,7 @@ class Api:
     def remove_folder(self, path):
         from . import knowledge
 
-        knowledge.remove_folder(self._app.role, str(path))
+        knowledge.remove_folder(self._app.knowledge_role or self._app.role, str(path))
 
     def reindex(self):
         return self._app.reindex()
@@ -297,6 +297,7 @@ class App:
         self.connectors = Connectors(confirm=self._confirm_sync)
         self.suite = suite.Suite(tools=self.connectors)
         self.role = self._saved_role()
+        self.knowledge_role = ""
         self.recorded_all: list = []
         self.last_recording: tuple | None = None
         self.assistant = Assistant()
@@ -556,13 +557,21 @@ class App:
             {"name": r.name, "title": r.title, "description": r.description, "skills": list(r.skills),
              "grounded": r.grounded} for r in self.suite.roles.values()]}
 
-    def set_role(self, name: str) -> None:
+    def set_role(self, name: str, announce: bool = True) -> None:
+        """The role Kiwi is working in, chosen from each request (never picked by hand)."""
         if name in self.suite.roles and name != self.role:
             self.role = name
             config.DATA_DIR.mkdir(exist_ok=True)
             ROLE_FILE.write_text(name, encoding="utf-8")
             r = self.suite.roles[name]
-            self.say("info", f"Now working as {r.title}. {r.description}")
+            self.js("role", r.title)
+            if announce:
+                self.say("info", f"Working as {r.title}.")
+
+    def set_knowledge_role(self, name: str) -> None:
+        """Only for setting up documents: which role's library the Knowledge tab shows."""
+        if name in self.suite.roles:
+            self.knowledge_role = name
 
     def workspace(self, tab: str):
         from . import knowledge
@@ -574,11 +583,44 @@ class App:
         if tab == "routines":
             return routines.all_routines()
         if tab == "knowledge":
-            return {"role": self.role, "folders": knowledge.folders(self.role), "documents": knowledge.documents(self.role),
-                    "lessons": suite.all_lessons(self.role), "connectors": self.connectors.status()}
-        if tab == "usage":
-            return usage.summary()
+            role = self.knowledge_role or self.role
+            return {"role": role, "roles": [{"name": r.name, "title": r.title} for r in self.suite.roles.values()],
+                    "folders": knowledge.folders(role), "documents": knowledge.documents(role),
+                    "lessons": suite.all_lessons(role), "connectors": self.connectors.status()}
+        if tab == "llmops":
+            return self._llmops()
         return None
+
+    def _llmops(self) -> dict:
+        """Everything the LLMOps page shows: who is using Kiwi, which models run each job, and the numbers."""
+        import getpass
+        import os
+        import socket
+
+        try:
+            account = getpass.getuser()
+        except Exception:
+            account = os.environ.get("USERNAME", "operator")
+        role = self.suite.roles.get(self.role)
+        settings = config.load()
+        return {
+            "operator": {
+                "account": account,
+                "machine": socket.gethostname(),
+                "role": role.title if role else self.role,
+                "role_description": role.description if role else "",
+            },
+            "models": {
+                "planner": settings.planner,
+                "safety": settings.decider,
+                "speech": settings.stt_model,
+                "stuck": settings.stuck_model,
+                "voice": settings.tts_model,
+            },
+            "usage": usage.summary(7),
+            "daily": usage.daily(14),
+            "recent": usage.recent(12),
+        }
 
     def review_action(self, work_id: int, action: str, note: str):
         if action in {"approved", "rejected"}:
@@ -604,7 +646,8 @@ class App:
         """Open a file Kiwi made or indexed, never an arbitrary path from the page."""
         from . import knowledge
 
-        known = {w["path"] for w in suite.review_list(limit=500)} | {d["path"] for d in knowledge.documents(self.role)}
+        known = {w["path"] for w in suite.review_list(limit=500)} | {
+            d["path"] for r in self.suite.roles for d in knowledge.documents(r)}
         p = Path(path)
         if path in known and p.exists():
             suite.open_path(path)
@@ -634,14 +677,15 @@ class App:
         folder = self.pick("folder")
         if not folder:
             return None
-        knowledge.add_folder(self.role, folder)
+        knowledge.add_folder(self.knowledge_role or self.role, folder)
         return self.reindex()
 
     def reindex(self):
         from . import knowledge
 
-        counts = knowledge.index(self.role)
-        self.say("info", f"Knowledge for {self.suite.role(self.role).title}: {counts['indexed']} files read, "
+        role = self.knowledge_role or self.role
+        counts = knowledge.index(role)
+        self.say("info", f"Knowledge for {self.suite.role(role).title}: {counts['indexed']} files read, "
                          f"{counts['unchanged']} unchanged" + (f", {counts['failed']} could not be read" if counts["failed"] else "") + ".")
         return counts
 
@@ -767,7 +811,11 @@ class App:
         if not parsed:
             return None
         due, repeat, what = parsed
-        suite.add_task(self.role, what, due.timestamp(), repeat)
+        try:
+            role = self.suite.decide(what, self.role)[0]
+        except Exception:
+            role = self.role
+        suite.add_task(role, what, due.timestamp(), repeat)
         return (f"Added to the five-year plan, Sir: {what}, {repeat}, next on "
                 f"{due.strftime('%a %d %b at %I:%M %p').replace(' 0', ' ')}. It's under Workspace > Tasks.")
 
@@ -793,11 +841,11 @@ class App:
             runner.stop("Esc pressed twice")
 
     def _work(self, settings: config.Settings, text: str, mode: str) -> None:
-        role = self.role
         try:
-            kind, skill = self.suite.route(role, text)
+            role, kind, skill = self.suite.decide(text, self.role)
         except Exception:
-            kind, skill = "screen", ""
+            role, kind, skill = self.role, "screen", ""
+        self.set_role(role)
         if kind == "routine":
             return self._routine_work(text, mode)
         if kind in {"answer", "document"}:

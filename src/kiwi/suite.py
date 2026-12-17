@@ -137,6 +137,64 @@ def route(role: catalog.Role, skills: dict[str, catalog.Skill], text: str,
     return guess.get("route", "answer"), guess.get("skill", "")
 
 
+DECIDE_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["role", "route", "skill"],
+    "properties": {"role": {"type": "string"}, "route": {"type": "string", "enum": ["answer", "document", "screen"]},
+                   "skill": {"type": "string"}},
+}
+DOC_VERBS = re.compile(r"\b(draft|write|make|create|prepare|generate|build|produce|do)\b")
+
+
+def _hits(words: tuple[str, ...], low: str) -> int:
+    return sum(1 for w in words if w and re.search(rf"(?<!\w){re.escape(w)}(?!\w)", low))
+
+
+def decide(roles: dict[str, catalog.Role], skills: dict[str, catalog.Skill], text: str, last: str,
+           classify: Callable[[str, str], dict] | None = None,
+           has_docs: Callable[[str, str], bool] = lambda role, text: False) -> tuple[str, str, str]:
+    """(role, route, skill) for a request, from what it says. Rules first; one fast model call only when
+    the rules can't tell; a follow-up keeps the role of the request before it."""
+    last = last if last in roles else "general"
+    low = text.casefold()
+    if ROUTINE.match(text):
+        return last, "routine", ""
+    # A document skill named in the request decides it: the last role if it has the skill, else one that does.
+    if DOC_VERBS.search(low):
+        for name, skill in skills.items():
+            if any(re.search(rf"(?<!\w){re.escape(t)}(?!\w)", low) for t in skill.triggers):
+                owners = [r for r in roles.values() if name in r.skills and r.name != "general"]
+                if owners:
+                    owner = next((r for r in owners if r.name == last), None) or max(
+                        owners, key=lambda r: _hits(r.keywords, low))
+                    return owner.name, "document", name
+    scores = {r.name: _hits(r.keywords, low) * 2 + (2 if has_docs(r.name, text) else 0)
+              for r in roles.values() if r.name != "general"}
+    best = max(scores.values(), default=0)
+    leaders = [n for n, v in scores.items() if v == best]
+    if SCREEN_WORDS.match(text):
+        return (leaders[0] if best >= 2 and len(leaders) == 1 else last), "screen", ""
+    if best >= 2 and len(leaders) == 1:
+        role = roles[leaders[0]]
+        return role.name, *route(role, skills, text, classify and (lambda t: classify(t, role.name)))
+    listing = "\n".join(f"- {r.name}: {r.description} Skills: {', '.join(r.skills) or 'none'}." for r in roles.values())
+    instructions = (
+        "You route requests inside an office assistant that works in several roles.\n"
+        f"Roles:\n{listing}\n"
+        "Prefer the specialist role whose work the request is about. Use 'general' only for things no specialist "
+        "covers (everyday computer tasks, general knowledge, chit-chat).\n"
+        + (f"The previous request was handled by '{last}'. A short follow-up (\"and what about...\", \"is it...\", "
+           "\"tell them...\") usually continues it.\n" if last != "general" else "")
+        + "route: answer (a question, explanation, lookup or short text), document (make a file with one of the role's "
+        "skills; put its name in skill), or screen (operate apps on the computer). skill is \"\" unless route is document.")
+    guess = (classify or (lambda t, hint: llm.structured("route", FAST_MODEL, instructions, t, DECIDE_SCHEMA,
+                                                         effort="low", max_output_tokens=200)))(text, last)
+    role = roles.get(guess.get("role")) or roles[last]
+    kind, skill = guess.get("route", "answer"), guess.get("skill", "")
+    if kind == "document" and skill not in role.skills:
+        kind, skill = "answer", ""
+    return role.name, kind, skill
+
+
 # ---------------------------------------------------------------- answers
 
 
@@ -392,6 +450,25 @@ class Suite:
             return route(self.role(role_name), self.skills, text)
         finally:
             usage.current_task.reset(token)
+
+    def decide(self, text: str, last: str) -> tuple[str, str, str]:
+        token = usage.current_task.set("router")
+        try:
+            return decide(self.roles, self.skills, text, last, has_docs=self._has_docs)
+        finally:
+            usage.current_task.reset(token)
+
+    @staticmethod
+    def _has_docs(role: str, text: str) -> bool:
+        """The role's own documents are about this: a passage holds most of the request's words."""
+        words = knowledge.terms(text)
+        if not words:
+            return False
+        for p in knowledge.search(role, text, k=3):
+            low = p.text.casefold()
+            if sum(w in low for w in words) >= min(2, len(words)):
+                return True
+        return False
 
     def handle(self, role_name: str, text: str, kind: str, skill: str = "", memory: str = "") -> Reply:
         role = self.role(role_name)

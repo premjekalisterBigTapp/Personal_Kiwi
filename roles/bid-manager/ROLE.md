@@ -3,6 +3,7 @@ name: bid-manager
 title: Bid Manager
 description: Reads RFIs and RFPs, answers them from past proposals, and prepares quotes.
 skills: rfi-response, gst-quote, status-deck
+keywords: rfi, rfp, rfq, tender, bid, proposal response, compliance matrix, quotation, quote, proforma, pricing sheet, statement of work, sow, eoi, prequalification
 grounded: true
 ---
 

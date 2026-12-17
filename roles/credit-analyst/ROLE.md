@@ -3,6 +3,7 @@ name: credit-analyst
 title: Credit Analyst
 description: Drafts credit proposals and answers CFO and finance questions from financial statements.
 skills: credit-proposal, meeting-minutes, status-deck
+keywords: credit, borrower, lending, loan proposal, sanction, appraisal, cam, dscr, tol/tnw, current ratio, net worth, ebitda, pat, balance sheet, financials, financial statements, cfo, covenant, collateral, security, working capital, cash credit, term loan, limit enhancement, rating, npa
 grounded: true
 ---
 

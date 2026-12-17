@@ -162,7 +162,10 @@
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   /* ---- suite */
   .rolebar { margin-top: 8px; }
-  .rolebar select {
+  .rolebar span { font: 600 10.5px "Segoe UI"; letter-spacing: .16em; color: var(--gold); padding: 4px 14px;
+    border-radius: 99px; border: 1px solid rgba(227,185,91,.35); background: rgba(0,0,0,.35); transition: all .4s; }
+  .rolebar span.flash { box-shadow: 0 0 16px rgba(227,185,91,.6); }
+  .kn-role, .rolebar select {
     appearance: none; -webkit-appearance: none; cursor: pointer; font: 600 11px "Segoe UI"; letter-spacing: .08em;
     color: var(--gold); background: rgba(0,0,0,.42); border: 1px solid rgba(227,185,91,.45); border-radius: 99px;
     padding: 5px 26px 5px 14px; outline: 0;
@@ -209,6 +212,63 @@
   .form .row2 { display: flex; gap: 6px; }
   .section { font-size: 10px; letter-spacing: .22em; color: var(--gold); margin-top: 6px; }
   .empty { color: var(--muted); font-size: 12px; text-align: center; padding: 14px; }
+
+  /* ---- LLMOps page */
+  .ops { display: flex; flex-direction: column; gap: 10px; position: relative; }
+  .ops .hud { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 18px;
+    background: linear-gradient(120deg, rgba(47,229,138,.14), rgba(227,185,91,.06)); border: 1px solid rgba(47,229,138,.35);
+    box-shadow: 0 0 20px rgba(47,229,138,.12) inset; }
+  .ops .avatar { width: 44px; height: 44px; flex: none; border-radius: 50%; display: grid; place-items: center;
+    font: 600 15px "Cascadia Code", Consolas, monospace; color: #04110b;
+    background: conic-gradient(from 0deg, var(--emerald), var(--gold), var(--emerald)); box-shadow: 0 0 16px rgba(47,229,138,.55); }
+  .ops .who { min-width: 0; flex: 1; }
+  .ops .who b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ops .who small { display: block; color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ops .live { font: 600 10px "Cascadia Code", Consolas, monospace; letter-spacing: .2em; color: var(--emerald); display: flex; align-items: center; gap: 6px; }
+  .ops .live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 10px var(--emerald); animation: breathe 1.6s ease-in-out infinite; }
+  .ops .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ops .kpi { position: relative; padding: 10px 12px; border-radius: 16px; background: rgba(0,0,0,.35); border: 1px solid rgba(47,229,138,.22); overflow: hidden; }
+  .ops .kpi::after { content: ""; position: absolute; inset: auto 0 0 0; height: 2px; background: linear-gradient(90deg, transparent, var(--emerald), transparent); opacity: .6; }
+  .ops .kpi .v { font: 600 20px "Cascadia Code", Consolas, monospace; color: var(--text); font-variant-numeric: tabular-nums; }
+  .ops .kpi .v.g { color: var(--emerald); text-shadow: 0 0 10px rgba(47,229,138,.5); }
+  .ops .kpi .v.w { color: var(--gold); text-shadow: 0 0 10px rgba(227,185,91,.45); }
+  .ops .kpi .l { font-size: 10.5px; color: var(--muted); letter-spacing: .06em; margin-top: 2px; }
+  .ops .gauge-row { display: flex; align-items: center; gap: 12px; }
+  .ops .gauge { position: relative; width: 62px; height: 62px; flex: none; }
+  .ops .gauge svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ops .gauge circle { fill: none; stroke-width: 9; }
+  .ops .gauge .track { stroke: rgba(255,255,255,.08); }
+  .ops .gauge .arc { stroke: var(--emerald); stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(47,229,138,.7)); transition: stroke-dasharray .8s ease; }
+  .ops .gauge .arc.hot { stroke: var(--red); filter: drop-shadow(0 0 4px rgba(255,107,91,.7)); }
+  .ops .gauge span { position: absolute; inset: 0; display: grid; place-items: center; font: 600 12px "Cascadia Code", Consolas, monospace; color: var(--text); }
+  .ops .panel { padding: 10px 12px; border-radius: 16px; background: rgba(0,0,0,.3); border: 1px solid rgba(255,255,255,.08); }
+  .ops .panel h3 { font: 600 10px "Segoe UI"; letter-spacing: .22em; color: var(--gold); margin-bottom: 8px; }
+  .ops svg.bars { width: 100%; height: 110px; display: block; overflow: visible; }
+  .ops svg.bars .b { fill: url(#ops-bar); transition: height .6s, y .6s; }
+  .ops svg.bars .f { fill: var(--red); opacity: .9; }
+  .ops svg.bars .axis { stroke: rgba(255,255,255,.1); }
+  .ops svg.bars text { fill: var(--muted); font: 9px "Cascadia Code", Consolas, monospace; }
+  .ops .legend { display: flex; gap: 12px; font-size: 10.5px; color: var(--muted); margin-top: 4px; }
+  .ops .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: middle; }
+  .ops .bar-row { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; font-size: 11.5px; margin-top: 7px; }
+  .ops .bar-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ops .bar-row .num { font: 11px "Cascadia Code", Consolas, monospace; color: var(--muted); }
+  .ops .track-bar { grid-column: 1 / -1; height: 6px; border-radius: 9px; background: rgba(255,255,255,.07); overflow: hidden; }
+  .ops .track-bar i { display: block; height: 100%; border-radius: 9px; background: linear-gradient(90deg, var(--emerald-deep), var(--emerald)); box-shadow: 0 0 8px rgba(47,229,138,.6); transition: width .7s; }
+  .ops .track-bar i.gold { background: linear-gradient(90deg, #7a5c10, var(--gold)); box-shadow: 0 0 8px rgba(227,185,91,.55); }
+  .ops .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ops .pill { font: 11px "Cascadia Code", Consolas, monospace; padding: 4px 10px; border-radius: 99px; border: 1px solid rgba(47,229,138,.35); background: rgba(47,229,138,.07); color: var(--emerald); }
+  .ops .pill b { color: var(--muted); font-weight: 400; margin-right: 6px; }
+  .ops .feed { display: flex; flex-direction: column; gap: 4px; max-height: 210px; overflow-y: auto; }
+  .ops .feed::-webkit-scrollbar { width: 4px; }
+  .ops .feed::-webkit-scrollbar-thumb { background: rgba(47,229,138,.25); border-radius: 9px; }
+  .ops .call { display: grid; grid-template-columns: 10px 58px 1fr auto; gap: 8px; align-items: center; font: 10.5px "Cascadia Code", Consolas, monospace; padding: 4px 2px; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .ops .call .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--emerald); box-shadow: 0 0 6px var(--emerald); }
+  .ops .call .dot.bad { background: var(--red); box-shadow: 0 0 6px var(--red); }
+  .ops .call .t { color: var(--muted); }
+  .ops .call .m { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+  .ops .call .n { color: var(--muted); text-align: right; white-space: nowrap; }
+  .ops .note { font-size: 10.5px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -219,7 +279,7 @@
       <button type="button" class="voice off" id="ear" title='Listen for "Hey Kiwi"' style="margin-right:6px">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 5-4 5-4 9a3.5 3.5 0 0 1-6.5 1.8M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-1 2.2-1.8 3"/></svg>
       </button>
-      <button type="button" class="voice" id="past" title="Workspace: review, tasks, routines, knowledge, usage, history" style="margin-left:0;margin-right:6px">
+      <button type="button" class="voice" id="past" title="Workspace: review, tasks, routines, knowledge, LLMOps, history" style="margin-left:0;margin-right:6px">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
       </button>
       <button type="button" class="voice" id="pip" title="Shrink to a mini window" style="margin-left:0;margin-right:6px">
@@ -241,7 +301,7 @@
         <img class="face" src="kiwi-face.jpg" alt="Kiwi" draggable="false">
       </div>
       <div class="status" id="status">KIWI AWAITS</div>
-      <div class="rolebar"><select id="role" title="The job Kiwi is doing"></select></div>
+      <div class="rolebar"><span id="role" title="Kiwi picks the role from what you ask">GENERAL ASSISTANT</span></div>
     </div>
 
     <div id="log"></div>
@@ -273,7 +333,7 @@
         <div class="tabs" id="ws-tabs">
           <button data-tab="review" class="on">REVIEW</button><button data-tab="tasks">TASKS</button>
           <button data-tab="routines">ROUTINES</button><button data-tab="knowledge">KNOWLEDGE</button>
-          <button data-tab="usage">USAGE</button><button data-tab="history">HISTORY</button>
+          <button data-tab="llmops">LLMOPS</button><button data-tab="history">HISTORY</button>
         </div>
         <div id="ws-body"></div>
         <div class="actions" style="margin-top:10px"><button type="button" id="ws-close">Close</button></div>
@@ -327,6 +387,10 @@
       body.classList.toggle("working", name === "working" || name === "thinking");
       body.classList.toggle("listening", name === "listening");
       $("status").textContent = labels[name];
+    },
+    role(title) {
+      const el = $("role"); el.textContent = title.toUpperCase();
+      el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 900);
     },
     rateLast(id) {
       const all = [...document.querySelectorAll("#log .kiwi")];
@@ -422,11 +486,9 @@
   // ---- roles
   async function loadRoles() {
     const info = await api().roles();
-    const sel = $("role"); sel.textContent = "";
-    info.roles.forEach(r => { const o = node("option", "", r.title.toUpperCase()); o.value = r.name; o.title = r.description; sel.appendChild(o); });
-    sel.value = info.current;
+    const cur = info.roles.find(r => r.name === info.current);
+    if (cur) $("role").textContent = cur.title.toUpperCase();
   }
-  $("role").onchange = () => api().set_role($("role").value);
 
   // ---- workspace
   let wsTab = "review";
@@ -439,7 +501,7 @@
     const box = $("ws-body"); box.textContent = "";
     if (tab === "history") { return renderHistory(box); }
     const data = await api().workspace(tab);
-    ({ review: renderReview, tasks: renderTasks, routines: renderRoutines, knowledge: renderKnowledge, usage: renderUsage })[tab](box, data);
+    ({ review: renderReview, tasks: renderTasks, routines: renderRoutines, knowledge: renderKnowledge, llmops: renderLlmOps })[tab](box, data);
   }
   function renderReview(box, items) {
     if (!items.length) return box.appendChild(node("div", "empty", "Nothing to review yet, Sir. Ask me to draft something."));
@@ -462,7 +524,7 @@
   }
   function renderTasks(box, items) {
     const f = node("div", "form item");
-    f.appendChild(node("b", "", "Assign work to Kiwi (" + $("role").selectedOptions[0].textContent.toLowerCase() + ")"));
+    f.appendChild(node("b", "", "Assign work to Kiwi"));
     const what = node("input"); what.placeholder = "e.g. Make the weekly status deck for Project Falcon";
     const due = node("input"); due.type = "datetime-local";
     const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); due.value = new Date(d - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
@@ -496,7 +558,12 @@
     });
   }
   function renderKnowledge(box, k) {
-    box.appendChild(node("div", "section", "DOCUMENTS FOR THIS ROLE"));
+    box.appendChild(node("div", "section", "DOCUMENTS FOR A ROLE"));
+    const pick = node("select", "kn-role");
+    k.roles.forEach(r => { const o = node("option", "", r.title); o.value = r.name; pick.appendChild(o); });
+    pick.value = k.role;
+    pick.onchange = async () => { await api().set_knowledge_role(pick.value); showTab("knowledge"); };
+    box.appendChild(pick);
     const top = node("div", "row"); top.style.display = "flex"; top.style.gap = "6px";
     top.appendChild(chip("Add folder…", async () => { await api().add_folder(); showTab("knowledge"); }, "gold"));
     top.appendChild(chip("Re-read files", async () => { await api().reindex(); showTab("knowledge"); }));
@@ -504,29 +571,152 @@
     k.folders.forEach(f => { const it = node("div", "item"); it.appendChild(node("div", "meta", f)); const r = node("div", "row"); r.appendChild(chip("Remove", async () => { await api().remove_folder(f); showTab("knowledge"); })); it.appendChild(r); box.appendChild(it); });
     box.appendChild(node("div", "meta", `${k.documents.length} documents indexed on this computer: ` + k.documents.slice(0, 40).map(d => d.title).join(" · ")));
     box.appendChild(node("div", "section", "WHAT KIWI HAS LEARNED IN THIS ROLE"));
+    box.appendChild(node("div", "meta", "You don't pick a role to talk to Kiwi: she works it out from what you ask."));
     if (!k.lessons.length) box.appendChild(node("div", "meta", "Nothing yet. Use 👎 on an answer, or ask for changes in Review."));
     k.lessons.forEach(l => { const it = node("div", "item"); it.appendChild(node("div", "", l.text)); it.appendChild(node("div", "meta", l.skill || "all work")); const r = node("div", "row"); r.appendChild(chip("Forget", async () => { await api().delete_lesson(l.id); showTab("knowledge"); })); it.appendChild(r); box.appendChild(it); });
     box.appendChild(node("div", "section", "CONNECTORS (MCP)"));
     if (!k.connectors.length) box.appendChild(node("div", "meta", "None set up. Copy mcp.example.json to mcp.json and enable a server."));
     k.connectors.forEach(c => box.appendChild(node("div", "item", `${c.server}: ${c.running ? c.tools + " tools" : "not running"}${c.error ? " · " + c.error : ""}`)));
   }
-  function renderUsage(box, u) {
-    const s = node("div", "stats");
-    const stat = (big, small) => { const e = node("div", "stat"); e.appendChild(node("div", "big", big)); e.appendChild(node("div", "small", small)); s.appendChild(e); };
-    stat(`${u.today_calls}`, `AI calls today${u.daily_limit ? " of " + u.daily_limit : ""}`);
-    stat(money(u.today_cost), `spent today${u.today_unpriced ? ` (+${u.today_unpriced} calls with no price set)` : ""}`);
-    stat(`${u.by_model.reduce((a, m) => a + (m.input || 0) + (m.output || 0), 0).toLocaleString()}`, `tokens, last ${u.days} days`);
-    stat(`${u.failed}`, `failed calls, last ${u.days} days`);
-    box.appendChild(s);
-    box.appendChild(node("div", "section", "BY MODEL, LAST " + u.days + " DAYS"));
-    const t = node("table", "t"); t.innerHTML = "<tr><th>Model</th><th>Calls</th><th>In</th><th>Cached</th><th>Out</th><th>Cost</th><th>p50</th></tr>";
-    u.by_model.forEach(m => { const r = t.insertRow(); [m.model, m.calls, (m.input || 0).toLocaleString(), (m.cached || 0).toLocaleString(), (m.output || 0).toLocaleString(), money(m.cost), m.p50_ms ? (m.p50_ms / 1000).toFixed(1) + "s" : "—"].forEach(v => r.insertCell().textContent = v); });
-    box.appendChild(t);
-    box.appendChild(node("div", "section", "MOST EXPENSIVE WORK"));
-    const t2 = node("table", "t"); t2.innerHTML = "<tr><th>Work</th><th>Calls</th><th>Tokens</th><th>Cost</th></tr>";
-    u.top_tasks.forEach(x => { const r = t2.insertRow(); [x.task, x.calls, (x.tokens || 0).toLocaleString(), money(x.cost)].forEach(v => r.insertCell().textContent = v); });
-    box.appendChild(t2);
-    box.appendChild(node("div", "meta", "Prices come from prices.json; add your models' prices there. Nothing here leaves this computer."));
+  // ---- LLMOps page: operator, models, usage, live feed. Everything is drawn here, no libraries.
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs, parent) { const e = document.createElementNS(SVG_NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+  function compact(n) { n = n || 0; return n >= 1e6 ? (n / 1e6).toFixed(2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n); }
+  function initials(name) { const p = String(name || "").split(/[^A-Za-z0-9]+/).filter(Boolean); return (p.slice(0, 2).map(w => w[0]).join("") || "?").toUpperCase(); }
+  function kpi(value, label, cls) { const k = node("div", "kpi"); k.appendChild(node("div", "v" + (cls ? " " + cls : ""), value)); k.appendChild(node("div", "l", label)); return k; }
+  function gauge(pct, text) {
+    const g = node("div", "gauge");
+    const s = svgEl("svg", { viewBox: "0 0 100 100" }, g);
+    svgEl("circle", { cx: 50, cy: 50, r: 42, class: "track" }, s);
+    svgEl("circle", { cx: 50, cy: 50, r: 42, class: "arc" + (pct >= 90 ? " hot" : ""), pathLength: 100, "stroke-dasharray": `${Math.max(0, Math.min(100, pct))} 100` }, s);
+    g.appendChild(node("span", "", text));
+    return g;
+  }
+  function barChart(days) {
+    const W = 300, H = 110, pad = 16, top = 6;
+    const max = Math.max(1, ...days.map(d => d.calls));
+    const s = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "bars" });
+    const defs = svgEl("defs", {}, s);
+    const grad = svgEl("linearGradient", { id: "ops-bar", x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+    svgEl("stop", { offset: "0%", "stop-color": "#2fe58a" }, grad);
+    svgEl("stop", { offset: "100%", "stop-color": "#0c5a35" }, grad);
+    const slot = (W - pad) / days.length, bw = slot * 0.62, base = H - pad;
+    svgEl("line", { x1: 0, x2: W, y1: base, y2: base, class: "axis" }, s);
+    days.forEach((d, i) => {
+      const x = i * slot + (slot - bw) / 2;
+      const h = (d.calls / max) * (base - top);
+      const bar = svgEl("rect", { x, y: base - h, width: bw, height: Math.max(h, d.calls ? 2 : 0), rx: 2, class: "b" }, s);
+      const tip = svgEl("title", {}, bar); tip.textContent = `${d.day}: ${d.calls} calls, ${d.failed} failed, ${money(d.cost)}`;
+      if (d.failed) {
+        const fh = (d.failed / max) * (base - top);
+        svgEl("rect", { x, y: base - fh, width: bw, height: fh, rx: 2, class: "f" }, s);
+      }
+    });
+    [0, Math.floor(days.length / 2), days.length - 1].forEach(i => {
+      const t = svgEl("text", { x: i * slot + slot / 2, y: H - 2, "text-anchor": i === 0 ? "start" : i === days.length - 1 ? "end" : "middle" }, s);
+      t.textContent = days[i] ? days[i].day.slice(5) : "";
+    });
+    return s;
+  }
+  function renderLlmOps(box, d) {
+    const u = d.usage, op = d.operator;
+    const page = node("div", "ops");
+
+    // who is using it
+    const hud = node("div", "hud");
+    hud.appendChild(node("div", "avatar", initials(op.account)));
+    const who = node("div", "who");
+    who.appendChild(node("b", "", op.account));
+    who.appendChild(node("small", "", `${op.role} · ${op.machine}`));
+    hud.appendChild(who);
+    hud.appendChild(node("div", "live", "LIVE"));
+    page.appendChild(hud);
+
+    // headline numbers
+    const totalCalls = u.by_model.reduce((a, m) => a + m.calls, 0);
+    const totalTokens = u.by_model.reduce((a, m) => a + (m.input || 0) + (m.output || 0), 0);
+    const success = totalCalls ? Math.round(((totalCalls - u.failed) / totalCalls) * 100) : 100;
+    const capped = u.daily_limit > 0;
+    const usedPct = capped ? Math.round((u.today_calls / u.daily_limit) * 100) : 0;
+    const row = node("div", "kpis");
+    const g = node("div", "panel gauge-row");
+    g.appendChild(gauge(capped ? usedPct : 0, capped ? usedPct + "%" : "∞"));
+    const gt = node("div", "");
+    gt.appendChild(node("div", "v", `${u.today_calls}${capped ? " / " + u.daily_limit : ""}`));
+    gt.appendChild(node("div", "note", "AI calls today"));
+    g.appendChild(gt);
+    row.appendChild(kpi(money(u.today_cost), u.today_unpriced ? `spent today · ${u.today_unpriced} unpriced` : "spent today", "w"));
+    row.appendChild(kpi(compact(totalTokens), `tokens · ${u.days} days`));
+    row.appendChild(kpi(success + "%", `success · ${u.failed} failed`, success < 95 ? "w" : "g"));
+    row.appendChild(kpi(String(totalCalls), `calls · ${u.days} days`, "g"));
+    page.appendChild(g);
+    page.appendChild(row);
+
+    // trend
+    const trend = node("div", "panel");
+    trend.appendChild(node("h3", "", "CALLS PER DAY · LAST " + d.daily.length));
+    trend.appendChild(barChart(d.daily));
+    const legend = node("div", "legend");
+    const l1 = node("span", ""); l1.appendChild(node("i", "")); l1.lastChild.style.background = "var(--emerald)"; l1.appendChild(document.createTextNode("calls"));
+    const l2 = node("span", ""); l2.appendChild(node("i", "")); l2.lastChild.style.background = "var(--red)"; l2.appendChild(document.createTextNode("failed"));
+    legend.appendChild(l1); legend.appendChild(l2); trend.appendChild(legend);
+    page.appendChild(trend);
+
+    // models in use: where each job is routed
+    const models = node("div", "panel");
+    models.appendChild(node("h3", "", "MODELS IN USE"));
+    const pills = node("div", "pills");
+    [["planner", "plans & answers"], ["safety", "safety decisions"], ["speech", "speech to text"], ["stuck", "when stuck"], ["voice", "text to speech"]]
+      .forEach(([k, label]) => { const p = node("span", "pill"); p.title = label; p.appendChild(node("b", "", label)); p.appendChild(document.createTextNode(d.models[k])); pills.appendChild(p); });
+    models.appendChild(pills);
+    page.appendChild(models);
+
+    // per model: share of calls and cost
+    const per = node("div", "panel");
+    per.appendChild(node("h3", "", "BY MODEL · LAST " + u.days + " DAYS"));
+    if (!u.by_model.length) per.appendChild(node("div", "note", "No calls yet."));
+    const maxCalls = Math.max(1, ...u.by_model.map(m => m.calls));
+    u.by_model.forEach(m => {
+      const r = node("div", "bar-row");
+      r.appendChild(node("div", "name", m.model));
+      r.appendChild(node("div", "num", `${m.calls} · ${money(m.cost)}${m.p50_ms ? " · p50 " + (m.p50_ms / 1000).toFixed(1) + "s" : ""}`));
+      const tb = node("div", "track-bar"); const fill = node("i", ""); fill.style.width = (m.calls / maxCalls * 100) + "%"; tb.appendChild(fill);
+      r.appendChild(tb); per.appendChild(r);
+    });
+    page.appendChild(per);
+
+    // where the tokens go
+    const work = node("div", "panel");
+    work.appendChild(node("h3", "", "WHERE THE TOKENS GO"));
+    if (!u.top_tasks.length) work.appendChild(node("div", "note", "No work recorded yet."));
+    const maxTok = Math.max(1, ...u.top_tasks.map(t => t.tokens || 0));
+    u.top_tasks.forEach(t => {
+      const r = node("div", "bar-row");
+      r.appendChild(node("div", "name", t.task));
+      r.appendChild(node("div", "num", `${compact(t.tokens)} · ${money(t.cost)}`));
+      const tb = node("div", "track-bar"); const fill = node("i", "gold"); fill.style.width = ((t.tokens || 0) / maxTok * 100) + "%"; tb.appendChild(fill);
+      r.appendChild(tb); work.appendChild(r);
+    });
+    page.appendChild(work);
+
+    // live feed
+    const feed = node("div", "panel");
+    feed.appendChild(node("h3", "", "RECENT CALLS"));
+    const list = node("div", "feed");
+    if (!d.recent.length) list.appendChild(node("div", "note", "Nothing yet. Ask Kiwi for something."));
+    d.recent.forEach(c => {
+      const r = node("div", "call");
+      r.appendChild(node("span", "dot" + (c.ok ? "" : " bad")));
+      r.appendChild(node("span", "t", new Date(c.ts * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" })));
+      r.appendChild(node("span", "m", `${c.op} · ${c.model}`));
+      r.appendChild(node("span", "n", `${compact(c.input)}→${compact(c.output)} · ${c.latency_ms ? (c.latency_ms / 1000).toFixed(1) + "s" : "—"}`));
+      list.appendChild(r);
+    });
+    feed.appendChild(list);
+    page.appendChild(feed);
+
+    page.appendChild(node("div", "note", "Prices come from prices.json. Nothing here leaves this computer."));
+    box.appendChild(page);
   }
   function renderHistory(box) {
     const s = node("input"); s.placeholder = "Search past conversations…"; s.className = ""; s.style.cssText = "border-radius:99px;background:rgba(0,0,0,.45);border:1px solid var(--emerald);padding:9px 14px;color:var(--text);outline:0;font:inherit";

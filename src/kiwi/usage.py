@@ -143,6 +143,37 @@ def summary(days: int = 7) -> dict:
     }
 
 
+def daily(days: int = 14) -> list[dict]:
+    """One row per local day for the last `days` days, zero-filled, oldest first."""
+    since = time.time() - days * 86400
+    with closing(_db()) as db:
+        found = {
+            day: {"calls": n, "cost": c or 0.0, "tokens": tok or 0, "failed": bad or 0}
+            for day, n, c, tok, bad in db.execute(
+                "SELECT date(ts, 'unixepoch', 'localtime') AS day, COUNT(*), SUM(cost_usd), "
+                "SUM(input_tokens + output_tokens), SUM(ok = 0) FROM log WHERE ts >= ? GROUP BY day",
+                (since,))
+        }
+    out = []
+    for i in range(days - 1, -1, -1):
+        day = (datetime.date.today() - datetime.timedelta(days=i)).isoformat()
+        out.append({"day": day, **found.get(day, {"calls": 0, "cost": 0.0, "tokens": 0, "failed": 0})})
+    return out
+
+
+def recent(limit_rows: int = 12) -> list[dict]:
+    """The latest calls, newest first, for the live feed."""
+    with closing(_db()) as db:
+        rows = db.execute(
+            "SELECT ts, task, op, model, input_tokens, output_tokens, cost_usd, latency_ms, ok "
+            "FROM log ORDER BY ts DESC LIMIT ?", (limit_rows,)).fetchall()
+    return [
+        {"ts": ts, "task": task, "op": op, "model": model, "input": tin or 0, "output": tout or 0,
+         "cost": cst, "latency_ms": lat, "ok": bool(ok)}
+        for ts, task, op, model, tin, tout, cst, lat, ok in rows
+    ]
+
+
 def install() -> None:
     """In the brain process: count every request to OpenAI, and log its tokens when it reports them."""
     import httpx

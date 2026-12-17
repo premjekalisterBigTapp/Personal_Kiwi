@@ -57,6 +57,7 @@ class Role:
     skills: tuple[str, ...]
     grounded: bool
     extra: dict = field(default_factory=dict, compare=False)
+    keywords: tuple[str, ...] = ()
 
 
 def load_skills(root: Path = ROOT / "skills") -> dict[str, Skill]:
@@ -88,5 +89,6 @@ def load_roles(root: Path = ROOT / "roles") -> dict[str, Role]:
             continue
         out[name] = Role(name, meta.get("title", name), meta.get("description", ""), body,
                          tuple(_list(meta.get("skills", ""))), meta.get("grounded", "false").lower() == "true",
-                         {k: v for k, v in meta.items() if k not in {"name", "title", "description", "skills", "grounded"}})
+                         {k: v for k, v in meta.items() if k not in {"name", "title", "description", "skills", "grounded", "keywords"}},
+                         tuple(k.casefold() for k in _list(meta.get("keywords", ""))))
     return out
