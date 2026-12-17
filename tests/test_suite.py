@@ -451,3 +451,82 @@ def test_an_unclear_follow_up_asks_the_model_with_the_last_role_as_a_hint():
 def test_the_model_cannot_pick_a_skill_the_role_lacks():
     model = lambda text, hint: {"role": "rm-companion", "route": "document", "skill": "gst-quote"}
     assert decide("sort this out please", model=model) == ("rm-companion", "answer", "")
+
+
+# ---- direct Excel control
+
+
+@pytest.fixture
+def book(tmp_path):
+    import openpyxl
+
+    p = tmp_path / "Invoices.xlsx"
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Ledger"
+    ws.append(["Invoice", "Amount", "Client"])
+    for inv, amt, client in [("INV-003", 2500, "Mehta"), ("INV-001", 1250, "Acme"), ("INV-002", 1500, "Bose")]:
+        ws.append([inv, amt, client])
+    wb.save(p)
+    return p
+
+
+def test_read_a_range_and_the_sheets(book):
+    from kiwi import excel
+
+    assert excel.read(str(book), "A1:B2", "Ledger") == [["Invoice", "Amount"], ["INV-003", 2500]]
+    assert [s["name"] for s in excel.sheets(str(book))] == ["Ledger"]
+
+
+def test_write_formulas_and_keep_a_backup(book):
+    from kiwi import excel
+
+    excel.write(str(book), {"B5": "=SUM(B2:B4)", "A5": "Total"}, "Ledger")
+    assert excel.formulas(str(book), "Ledger") == [{"cell": "B5", "formula": "=SUM(B2:B4)"}]
+    assert book.with_name("Invoices.kiwi-backup.xlsx").exists()
+
+
+def test_sort_keeps_the_header_and_rows_together(book):
+    from kiwi import excel
+
+    excel.sort(str(book), "A1:C4", "A")
+    rows = excel.read(str(book), "A1:C4", "Ledger")
+    assert rows[0] == ["Invoice", "Amount", "Client"]
+    assert [r[0] for r in rows[1:]] == ["INV-001", "INV-002", "INV-003"]
+    assert rows[1] == ["INV-001", 1250, "Acme"], "each row moves as one"
+
+
+def test_a_sort_that_would_break_formulas_is_refused(book):
+    from kiwi import excel
+
+    excel.write(str(book), {"A2": "=B2"}, "Ledger")
+    with pytest.raises(excel.ExcelError, match="formulas"):
+        excel.sort(str(book), "A2:C4", "A", sheet="Ledger")
+
+
+def test_a_failed_change_leaves_the_file_untouched(book):
+    from kiwi import excel
+
+    before = book.read_bytes()
+    with pytest.raises(excel.ExcelError):
+        excel.write(str(book), {"B2": 1}, "NoSuchSheet")
+    assert book.read_bytes() == before
+
+
+def test_charts_and_filters(book):
+    import openpyxl
+    from kiwi import excel
+
+    excel.chart(str(book), "bar", "A1:B4", "Invoices", "E2", "Ledger")
+    excel.filter_range(str(book), "A1:C4", "Ledger")
+    ws = openpyxl.load_workbook(book)["Ledger"]
+    assert len(ws._charts) == 1 and ws.auto_filter.ref == "A1:C4"
+    with pytest.raises(excel.ExcelError):
+        excel.chart(str(book), "radar", "A1:B4", "x")
+
+
+def test_reads_are_capped(book):
+    from kiwi import excel
+
+    with pytest.raises(excel.ExcelError, match="more than"):
+        excel.read(str(book), "A1:ZZ9999", "Ledger")

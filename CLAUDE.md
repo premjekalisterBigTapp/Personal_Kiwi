@@ -76,6 +76,7 @@ Request flow (`app.submit` → `_work`):
 | `controls.py` | Windows UI Automation: list controls for the planner, control at point, focus, find again, bring window forward |
 | `mcp_client.py` | MCP client (stdio servers from `mcp.json`); tools to the model; approval for tools that change things |
 | `llm.py` | Responses API calls (structured JSON, tool loop) with usage logging |
+| `excel.py` | Direct Excel control on workbook files: read ranges, write cells and formulas, sort (refuses if it would break formulas), filter, charts. Writes go to a copy, then replace the original; the previous version is kept as `*.kiwi-backup.xlsx`. Verified against real Excel. Not yet: driving the workbook that is open in Excel (COM). |
 | `usage.py` | Daily call cap, per-call log (tokens, cached, cost from `prices.json`, latency), summaries for the Usage/LLMOps page |
 | `history.py` | Chat history + "remember that" facts; small context window sent to models |
 | `assistant.py` | Reminders, iCal calendar (read-only), file finder: no model |
@@ -153,6 +154,20 @@ Changes made inside vendored Freefall (`src/freefall/`): Kiwi persona + Windows 
 - "Hey Kiwi" deliberately off (user doesn't want an always-on mic yet).
 - Cost levers not yet built: prompt caching (keep static prompt prefix stable), screenshot size 1280 → ~1024 or
   window crop, local STT/TTS.
+
+## 8a. Owner decisions (Dec 2026, recorded verbatim in intent)
+
+1. Excel: YES. Direct control of workbooks by code (read/write ranges, formulas, sort/filter, charts), not by clicking.
+2. Word and PowerPoint: YES. Edit existing documents in place, not just create new ones.
+3. Email: Gmail only for now (MCP). Kiwi drafts; the user approves before anything is sent.
+4. Scheduled reports: YES, keep as an option.
+5. Team / shared Kiwi: NOT for now.
+6. Audit trail (sources, figures checked, approvals): YES, very important.
+7. Voice in meetings: YES, but Google Meet only, not Teams, for now.
+8. Mobile companion: interesting, research later.
+- Claude bridge (Claude -> Kiwi MCP server, Kiwi -> Claude models): owner wants it, but
+  "Claude up and down needs to be allowed first". Not started until the owner confirms what must be allowed.
+- Naming: rename Freefall's MCP entry only with the owner's chosen name; Kiwi's server would be `kiwi`, tools prefixed `kiwi_`.
 
 ## 9. Backlog / ideas (ranked)
 
