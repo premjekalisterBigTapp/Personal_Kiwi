@@ -33,6 +33,7 @@ def call(op: str, model: str, instructions: str, user: str | list, *, schema: di
         raise LLMError(f"No OpenAI key yet. Paste it into {config.ENV_FILE}.")
     body: dict[str, Any] = {
         "model": model, "instructions": instructions, "store": False, "max_output_tokens": max_output_tokens,
+        "prompt_cache_key": f"kiwi-{op}",
         "input": user if isinstance(user, list) else [{"role": "user", "content": user}],
     }
     if schema is not None:
@@ -68,11 +69,13 @@ def structured(op: str, model: str, instructions: str, user: str | list, schema:
 
 
 def with_tools(op: str, model: str, instructions: str, user: str, tools: list,
-               run_tool: Callable[[str, dict], str], schema: dict, rounds: int = 4) -> dict:
+               run_tool: Callable[[str, dict], str], schema: dict, rounds: int = 4,
+               max_output_tokens: int = 4000) -> dict:
     """A structured answer, letting the model call tools first (at most `rounds` times)."""
     conversation: list = [{"role": "user", "content": user}]
     for _ in range(rounds):
-        data = call(op, model, instructions, conversation, schema=schema, tools=tools)
+        data = call(op, model, instructions, conversation, schema=schema, tools=tools,
+                    max_output_tokens=max_output_tokens)
         calls = [o for o in data.get("output", []) if o.get("type") == "function_call"]
         if not calls:
             try:

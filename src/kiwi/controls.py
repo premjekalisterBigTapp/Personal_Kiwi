@@ -64,6 +64,36 @@ def read() -> list[Control]:
         return []
 
 
+def front_app() -> str:
+    """Program name of the window in front, without ".exe". Empty if unknown."""
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        u = ctypes.WinDLL("user32")
+        u.GetForegroundWindow.restype = wintypes.HWND
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(wintypes.HWND(u.GetForegroundWindow()), ctypes.byref(pid))
+        return _exe(pid.value).casefold().removesuffix(".exe") if pid.value else ""
+    except Exception:
+        return ""
+
+
+def front_is_kiwi() -> bool:
+    """One of Kiwi's own windows is in front, so keystrokes would land in Kiwi."""
+    import ctypes
+    from ctypes import wintypes
+
+    try:
+        u = ctypes.WinDLL("user32")
+        u.GetForegroundWindow.restype = wintypes.HWND
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(wintypes.HWND(u.GetForegroundWindow()), ctypes.byref(pid))
+        return pid.value == os.getpid()
+    except Exception:
+        return True
+
+
 def lines(controls: Sequence[Control], shot) -> list[str]:
     """One line per control, positioned in the screenshot's pixels. Controls off this monitor are left out."""
     out = []

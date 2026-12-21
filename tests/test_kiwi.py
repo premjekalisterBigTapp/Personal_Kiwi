@@ -36,13 +36,14 @@ class Model:
 
     def __init__(self, replies):
         replies = list(replies)
+        bodies = self.bodies = []
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
 
             def do_POST(self):
-                self.rfile.read(int(self.headers["content-length"]))
+                bodies.append(self.rfile.read(int(self.headers["content-length"])).decode())
                 text = replies.pop(0) if replies else 'done "out of script"'
                 body = "data: " + json.dumps({"choices": [{"delta": {"content": text + "\n"}}]}) + "\n\ndata: [DONE]\n\n"
                 self.send_response(200)
@@ -117,6 +118,7 @@ def run_task(tmp_path):
             backend=inputs if mode == ACT else None, grab=Screen(inputs), monitor_factory=monitor,
         )
         on_make(runner)
+        runner.model = model
         asyncio.run(asyncio.wait_for(runner.run("click the button"), 60))
         return inputs.events, said, runner
 

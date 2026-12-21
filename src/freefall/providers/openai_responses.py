@@ -59,6 +59,8 @@ class OpenAIResponses:
             "stream": True,
             "store": False,
             "max_output_tokens": max_tokens,
+            # Kiwi: calls sharing a key are routed to the same prompt cache.
+            "prompt_cache_key": "kiwi-planner",
         }
         if tools:
             body["tools"] = [{"type": "function", **asdict(t)} for t in tools]

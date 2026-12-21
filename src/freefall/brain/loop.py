@@ -102,6 +102,9 @@ RETARGET_POLL_S = 0.05
 # playing video triggered it constantly. Every turn already gets a fresh
 # screenshot, and stuck mode handles a plan that stops working.
 MAX_REPLANS = 0
+# Kiwi: turns in a row without a single command before giving up. Each one
+# uploads a screenshot, and a model that only talks does not recover.
+MAX_EMPTY_TURNS = 2
 
 # Roles that keep keyboard focus once clicked or pressed (Return there
 # submits the field's form or does nothing; it presses no button).
@@ -2269,6 +2272,7 @@ class Brain:
         result = RunResult("max_turns")
         turn = 0
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
+        empty = 0  # Kiwi: turns in a row without a command
         while turn < self.cfg.max_turns:
             if self.killswitch.stopped:
                 result.status = "stopped"
@@ -2364,6 +2368,11 @@ class Brain:
             result.commands += n
             if self.killswitch.stopped:  # also when a line stopped it after the stream ended
                 result.status, result.summary = "stopped", self.killswitch.reason or "stopped"
+                break
+            empty = empty + 1 if n == 0 else 0
+            if empty >= MAX_EMPTY_TURNS:
+                result.status = "no_commands"
+                result.error = f"the model gave no usable command {empty} times in a row, so the task stopped"
                 break
             if self.cfg.guide and self._showed and (self._done_summary is not None or not self._inspected):
                 # Answered (or nothing more to look at): the user acts next.

@@ -81,22 +81,25 @@
     box-shadow: inset 0 0 30px rgba(47,229,138,.4), 0 0 calc(18px + var(--level) * 70px) rgba(47,229,138,.55);
     transform: scale(calc(1 + var(--level) * .16)); transition: transform .08s, box-shadow .08s;
   }
-  .orb .face {
-    inset: 16.5%; width: 67%; height: 67%; object-fit: cover;
-    box-shadow: 0 0 calc(14px + var(--level) * 50px) rgba(47,229,138,.6);
+  .orb .wordmark {
+    border-radius: 0; display: grid; place-items: center; padding-left: .14em;
+    font: 300 36px/1 "Segoe UI Variable Display", "Segoe UI Light", "Segoe UI", system-ui, sans-serif;
+    letter-spacing: .14em; color: var(--text);
+    text-shadow: 0 0 calc(8px + var(--level) * 34px) rgba(47,229,138,.8);
     animation: float 5s ease-in-out infinite;
-    transform-origin: center; transition: filter .15s;
+    transform-origin: center; transition: text-shadow .1s, filter .15s;
   }
+  body.chatting .orb .wordmark { font-size: 24px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes breathe { 50% { opacity: .42; } }
   @keyframes float { 50% { transform: translateY(-3px); } }
   body.working .halo { animation: spin 2.4s linear infinite, breathe 1.3s ease-in-out infinite; }
   body.working .ring { animation-duration: 1.5s; }
-  body.working .face { animation: float 1.8s ease-in-out infinite; filter: brightness(1.1) saturate(1.15); }
+  body.working .wordmark { animation: float 1.8s ease-in-out infinite; filter: brightness(1.15); }
   body.listening .halo { opacity: calc(.6 + var(--level) * .4); animation: spin 5s linear infinite; }
-  body.listening .face { filter: brightness(calc(1.04 + var(--level) * .3)); }
+  body.listening .wordmark { filter: brightness(calc(1.04 + var(--level) * .3)); }
   body.speaking .halo { opacity: calc(.6 + var(--level) * .4); animation: spin 6s linear infinite; }
-  body.speaking .face { filter: brightness(calc(1.02 + var(--level) * .25)); }
+  body.speaking .wordmark { filter: brightness(calc(1.02 + var(--level) * .25)); }
   body.speaking .status { color: var(--emerald); }
   .status { margin-top: 8px; font-size: 10.5px; letter-spacing: .3em; color: var(--muted); transition: color .3s; }
   body.working .status, body.listening .status { color: var(--emerald); }
@@ -213,6 +216,81 @@
   .section { font-size: 10px; letter-spacing: .22em; color: var(--gold); margin-top: 6px; }
   .empty { color: var(--muted); font-size: 12px; text-align: center; padding: 14px; }
 
+  /* ---- Cycles: the flowchart of each task, every event time-stamped */
+  .cy { display: flex; flex-direction: column; gap: 10px; }
+  .cy-picker { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 2px; }
+  .cy-picker::-webkit-scrollbar { height: 4px; }
+  .cy-picker::-webkit-scrollbar-thumb { background: rgba(47,229,138,.25); border-radius: 9px; }
+  .cy-chip { flex: none; cursor: pointer; border-radius: 99px; padding: 4px 10px; font: 600 10.5px "Segoe UI"; color: var(--muted);
+    background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.12); white-space: nowrap; }
+  .cy-chip.on { color: #fff; border-color: var(--emerald); background: linear-gradient(135deg, #0c5a35, #14905a); }
+  .cy-chip.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px;
+    background: var(--emerald); box-shadow: 0 0 8px var(--emerald); animation: breathe 1.4s ease-in-out infinite; }
+  .cy-head { padding: 10px 12px; border-radius: 16px; background: linear-gradient(120deg, rgba(47,229,138,.12), rgba(227,185,91,.05));
+    border: 1px solid rgba(47,229,138,.3); }
+  .cy-title { font-weight: 600; overflow-wrap: anywhere; }
+  .cy-meta { font: 10.5px "Cascadia Code", Consolas, monospace; color: var(--muted); margin-top: 3px; }
+  .cy-ribbon { display: flex; height: 12px; gap: 2px; border-radius: 99px; overflow: hidden; background: rgba(255,255,255,.05); }
+  .cy-ribbon .seg { min-width: 6px; border-radius: 3px; background: var(--emerald); box-shadow: 0 0 8px rgba(47,229,138,.5); }
+  .cy-ribbon .seg.refused { background: var(--gold); box-shadow: 0 0 8px rgba(227,185,91,.6); }
+  .cy-ribbon .seg.failed { background: var(--red); box-shadow: 0 0 8px rgba(255,107,91,.6); }
+  .cy-ribbon .seg.stopped, .cy-ribbon .seg.note { background: #4f6a5e; box-shadow: none; }
+  .cy-ribbon .seg.running { background: repeating-linear-gradient(45deg, var(--emerald) 0 6px, #14905a 6px 12px); animation: breathe 1.2s ease-in-out infinite; }
+  .cy-axis { display: flex; justify-content: space-between; font: 10px "Cascadia Code", Consolas, monospace; color: var(--muted); margin-top: -4px; }
+  .cy-flow { position: relative; display: flex; flex-direction: column; padding-left: 28px; }
+  .cy-flow::before { content: ""; position: absolute; left: 11px; top: 6px; bottom: 6px; width: 2px;
+    background: linear-gradient(rgba(47,229,138,.9), rgba(47,229,138,.15)); box-shadow: 0 0 8px rgba(47,229,138,.4); }
+  .cy-term { position: relative; border-radius: 14px; padding: 8px 12px; background: rgba(0,0,0,.45); border: 1px solid rgba(47,229,138,.45);
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font: 600 11px "Cascadia Code", Consolas, monospace; color: var(--emerald); }
+  .cy-term::before { content: ""; position: absolute; left: -23px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%;
+    background: var(--void); border: 2px solid var(--emerald); box-shadow: 0 0 10px rgba(47,229,138,.7); }
+  .cy-term.live::before { animation: breathe 1.2s ease-in-out infinite; }
+  .cy-term.end { color: var(--gold); border-color: rgba(227,185,91,.5); }
+  .cy-term.end::before { border-color: var(--gold); box-shadow: 0 0 10px rgba(227,185,91,.7); }
+  .cy-term .cy-off { color: var(--muted); margin-left: auto; font-weight: 400; }
+  .cy-link { position: relative; height: 24px; display: flex; align-items: center; color: var(--muted); font: 10px "Cascadia Code", Consolas, monospace; }
+  .cy-link::after { content: "▼"; position: absolute; left: -21px; font-size: 9px; color: var(--emerald); }
+  .cy-link span { margin-left: 12px; }
+  .cy-node { position: relative; margin: 2px 0; border-radius: 16px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.1); padding: 9px 11px; --c: var(--muted); }
+  .cy-node::before { content: ""; position: absolute; left: -23px; top: 14px; width: 12px; height: 12px; border-radius: 50%;
+    background: var(--void); border: 2px solid var(--c); box-shadow: 0 0 8px var(--c); }
+  .cy-node.ok { --c: var(--emerald); border-color: rgba(47,229,138,.32); }
+  .cy-node.running { --c: var(--emerald); }
+  .cy-node.refused { --c: var(--gold); border-color: rgba(227,185,91,.55); }
+  .cy-node.failed { --c: var(--red); border-color: rgba(255,107,91,.5); }
+  .cy-node.stopped, .cy-node.note { --c: #5d7a6e; }
+  .cy-node.live { animation: glow 1.6s ease-in-out infinite; }
+  @keyframes glow { 50% { box-shadow: 0 0 18px rgba(47,229,138,.35); } }
+  .cy-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; cursor: pointer; user-select: none; }
+  .cy-num { font: 600 11px "Cascadia Code", Consolas, monospace; letter-spacing: .14em; color: var(--gold); }
+  .cy-time { font: 10.5px "Cascadia Code", Consolas, monospace; color: var(--muted); }
+  .cy-dur { margin-left: auto; font: 10.5px "Cascadia Code", Consolas, monospace; padding: 1px 7px; border-radius: 99px; background: rgba(255,255,255,.07); }
+  .cy-badge { font: 600 9.5px "Segoe UI"; letter-spacing: .14em; padding: 2px 8px; border-radius: 99px; color: #04110b; background: var(--c); }
+  .cy-node.closed .cy-body { display: none; }
+  .cy-body { margin: 8px 0 0 4px; display: flex; flex-direction: column; gap: 5px; border-left: 1px dashed rgba(255,255,255,.14); padding-left: 12px; }
+  .cy-err { margin: -3px 0 2px 33px; color: #ffc0b9; font: 10px "Cascadia Code", Consolas, monospace; overflow-wrap: anywhere; }
+  .cy-step, .cy-note { display: grid; grid-template-columns: 8px 88px 52px 1fr auto; gap: 7px; align-items: baseline;
+    font: 10.5px "Cascadia Code", Consolas, monospace; animation: pop .35s both; }
+  .cy-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c); box-shadow: 0 0 6px var(--c); align-self: center; }
+  .cy-step.ok, .cy-note.say { --c: var(--emerald); }
+  .cy-step.running { --c: var(--emerald); }
+  .cy-step.refused, .cy-note.confirm { --c: var(--gold); }
+  .cy-step.failed, .cy-note.error { --c: var(--red); }
+  .cy-step.stopped, .cy-note.info { --c: #5d7a6e; }
+  .cy-clock { color: var(--muted); }
+  .cy-verb { color: #58c590; text-transform: uppercase; letter-spacing: .06em; font-size: 10px; }
+  .cy-note .cy-verb { color: var(--gold); }
+  .cy-note.error .cy-verb { color: var(--red); }
+  .cy-line { color: var(--text); overflow-wrap: anywhere; font-family: "Segoe UI", system-ui, sans-serif; font-size: 11.5px; }
+  .cy-step .cy-line { font-family: "Cascadia Code", Consolas, monospace; font-size: 10.5px; }
+  .cy-step .cy-line.blocked { color: #ffe3a6; }
+  .cy-dur-s { color: var(--muted); white-space: nowrap; }
+  .cy-stop { cursor: pointer; margin-left: auto; border-radius: 99px; padding: 4px 12px; font: 600 10.5px "Segoe UI"; letter-spacing: .1em;
+    color: #ffc0b9; background: rgba(255,107,91,.14); border: 1px solid rgba(255,107,91,.6); }
+  .cy-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 10.5px; color: var(--muted); }
+  .cy-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+  .cy-foot { font-size: 10.5px; color: var(--muted); }
+
   /* ---- LLMOps page */
   .ops { display: flex; flex-direction: column; gap: 10px; position: relative; }
   .ops .hud { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 18px;
@@ -298,7 +376,7 @@
     <div class="stage">
       <div class="orb">
         <div class="halo"></div><div class="ring"></div><div class="core"></div>
-        <img class="face" src="kiwi-face.jpg" alt="Kiwi" draggable="false">
+        <div class="wordmark">Kiwi</div>
       </div>
       <div class="status" id="status">KIWI AWAITS</div>
       <div class="rolebar"><span id="role" title="Kiwi picks the role from what you ask">GENERAL ASSISTANT</span></div>
@@ -333,7 +411,7 @@
         <div class="tabs" id="ws-tabs">
           <button data-tab="review" class="on">REVIEW</button><button data-tab="tasks">TASKS</button>
           <button data-tab="routines">ROUTINES</button><button data-tab="knowledge">KNOWLEDGE</button>
-          <button data-tab="llmops">LLMOPS</button><button data-tab="history">HISTORY</button>
+          <button data-tab="cycles">CYCLES</button><button data-tab="llmops">LLMOPS</button><button data-tab="history">HISTORY</button>
         </div>
         <div id="ws-body"></div>
         <div class="actions" style="margin-top:10px"><button type="button" id="ws-close">Close</button></div>
@@ -508,7 +586,7 @@
     const box = $("ws-body"); box.textContent = "";
     if (tab === "history") { return renderHistory(box); }
     const data = await api().workspace(tab);
-    ({ review: renderReview, tasks: renderTasks, routines: renderRoutines, knowledge: renderKnowledge, llmops: renderLlmOps })[tab](box, data);
+    ({ review: renderReview, tasks: renderTasks, routines: renderRoutines, knowledge: renderKnowledge, cycles: renderCycles, llmops: renderLlmOps })[tab](box, data);
   }
   function renderReview(box, items) {
     if (!items.length) return box.appendChild(node("div", "empty", "Nothing to review yet, Sir. Ask me to draft something."));
@@ -733,6 +811,144 @@
 
     page.appendChild(node("div", "note", "Prices come from prices.json. Nothing here leaves this computer."));
     box.appendChild(page);
+  }
+  // ---- Cycles: each brain turn is a node in a flowchart; every step and note carries its clock time
+  let cyclesData = null, cyclesSel = null, cyclesTimer = null, cyclesKey = "";
+  const cyclesClosed = new Set();
+  const clock = t => { const d = new Date(t * 1000); return d.toLocaleTimeString(undefined, { hour12: false }) + "." + String(d.getMilliseconds()).padStart(3, "0"); };
+  const took = s => s == null ? "…" : s < 60 ? s.toFixed(2) + "s" : Math.floor(s / 60) + "m " + String(Math.round(s % 60)).padStart(2, "0") + "s";
+  const CYCLE_LABEL = { ok: "DONE", failed: "FAILED", refused: "BLOCKED", stopped: "STOPPED", running: "RUNNING", note: "SAID" };
+  function renderCycles(box, d) {
+    cyclesData = d; cyclesKey = JSON.stringify(d.tasks, (k, v) => k === "now" ? undefined : v);
+    drawCycles(box, d);
+    clearInterval(cyclesTimer);
+    cyclesTimer = setInterval(async () => {
+      if (wsTab !== "cycles" || !$("ws").classList.contains("open")) { clearInterval(cyclesTimer); return; }
+      const fresh = await api().workspace("cycles");
+      if (wsTab !== "cycles") return;
+      const key = JSON.stringify(fresh.tasks, (k, v) => k === "now" ? undefined : v);
+      if (!fresh.tasks.some(t => t.running) && key === cyclesKey) return;  // nothing has moved
+      cyclesData = fresh; cyclesKey = key;
+      const y = box.scrollTop; box.textContent = ""; drawCycles(box, fresh); box.scrollTop = y;
+    }, 1000);
+  }
+  function drawCycles(box, d) {
+    if (!d.tasks.length) return box.appendChild(node("div", "empty", "No task yet, Sir. Ask me to do something on screen and every cycle will appear here."));
+    const sel = d.tasks.find(t => t.id === cyclesSel) || d.tasks[0];
+    cyclesSel = sel.id;
+    const again = () => { box.textContent = ""; drawCycles(box, cyclesData || d); };
+    const wrap = node("div", "cy");
+
+    const picker = node("div", "cy-picker");
+    d.tasks.forEach(t => {
+      const b = node("button", "cy-chip" + (t.id === sel.id ? " on" : "") + (t.running ? " live" : ""), (t.text || "task").slice(0, 28));
+      b.title = `${clock(t.started)} · ${t.outcome || "running"}`;
+      b.onclick = () => { cyclesSel = t.id; again(); };
+      picker.appendChild(b);
+    });
+    wrap.appendChild(picker);
+
+    const t0 = sel.started, now = d.now, end = sel.ended || now;
+    const steps = sel.cycles.flatMap(c => c.steps);
+    const blocked = steps.filter(s => s.status === "refused").length;
+    const head = node("div", "cy-head");
+    head.appendChild(node("div", "cy-title", sel.text));
+    head.appendChild(node("div", "cy-meta", `${clock(t0)} → ${sel.running ? "now" : clock(sel.ended)} · ${took(end - t0)} · `
+      + `${sel.cycles.length} cycles · ${steps.length} actions${blocked ? " · " + blocked + " blocked" : ""}`));
+    wrap.appendChild(head);
+
+    // timeline: one segment per cycle, as wide as the time it took
+    const ribbon = node("div", "cy-ribbon");
+    sel.cycles.forEach(c => {
+      const ce = c.t_end || end;
+      const seg = node("i", "seg " + c.status);
+      seg.style.flexGrow = Math.max(0.01, ce - c.t);
+      seg.title = `Cycle ${c.n} · ${clock(c.t)} → ${c.t_end ? clock(c.t_end) : "now"} · ${took(ce - c.t)}`;
+      ribbon.appendChild(seg);
+    });
+    wrap.appendChild(ribbon);
+    const axis = node("div", "cy-axis");
+    axis.appendChild(node("span", "", clock(t0)));
+    axis.appendChild(node("span", "", sel.running ? "live" : clock(end)));
+    wrap.appendChild(axis);
+
+    // the flowchart: START → cycle → cycle → … → END
+    const plus = t => "+" + (t - t0).toFixed(2) + "s";
+    const flow = node("div", "cy-flow");
+    const start = node("div", "cy-term");
+    start.appendChild(node("span", "", "▶ START · " + clock(t0)));
+    start.appendChild(node("span", "cy-off", plus(t0)));
+    flow.appendChild(start);
+    let prev = t0;
+    sel.cycles.forEach(c => {
+      const gap = document.createElement("div"); gap.className = "cy-link";
+      gap.appendChild(node("span", "", "+" + Math.max(0, c.t - prev).toFixed(2) + "s · " + plus(c.t)));
+      flow.appendChild(gap);
+      flow.appendChild(cycleNode(c, sel, now, again));
+      prev = c.t_end || c.t;
+    });
+    const finish = node("div", "cy-term " + (sel.running ? "live" : "end"));
+    if (sel.running) {
+      finish.appendChild(node("span", "", "● LIVE · " + clock(now)));
+      const stop = node("button", "cy-stop", "STOP THIS TASK");
+      stop.onclick = () => api().stop();
+      finish.appendChild(stop);
+    } else {
+      const gap = document.createElement("div"); gap.className = "cy-link";
+      gap.appendChild(node("span", "", "+" + Math.max(0, end - prev).toFixed(2) + "s"));
+      flow.appendChild(gap);
+      finish.appendChild(node("span", "", "■ END · " + (sel.outcome || "ended") + " · " + clock(sel.ended)));
+      finish.appendChild(node("span", "cy-off", took(end - t0) + " total"));
+    }
+    flow.appendChild(finish);
+    wrap.appendChild(flow);
+
+    const legend = node("div", "cy-legend");
+    [["var(--emerald)", "done"], ["var(--gold)", "blocked by your list"], ["var(--red)", "failed"], ["#5d7a6e", "stopped"]]
+      .forEach(([c, label]) => { const s = node("span", ""); const i = node("i", ""); i.style.background = c; s.appendChild(i); s.appendChild(document.createTextNode(label)); legend.appendChild(s); });
+    wrap.appendChild(legend);
+    wrap.appendChild(node("div", "cy-foot", "Times are this computer's clock, to the millisecond. Click a cycle to fold it. Full record: data/runs/*.jsonl."));
+    box.appendChild(wrap);
+  }
+  function cycleNode(c, sel, now, again) {
+    const ce = c.t_end || now;
+    const key = sel.id + ":" + c.n;
+    const card = node("div", "cy-node " + c.status + (c.t_end ? "" : " live") + (cyclesClosed.has(key) ? " closed" : ""));
+    const top = node("div", "cy-top");
+    top.appendChild(node("span", "cy-num", "CYCLE " + c.n));
+    top.appendChild(node("span", "cy-time", `${clock(c.t)} → ${c.t_end ? clock(c.t_end) : "now"}`));
+    top.appendChild(node("span", "cy-dur", took(ce - c.t)));
+    top.appendChild(node("span", "cy-badge", CYCLE_LABEL[c.status] || c.status.toUpperCase()));
+    top.onclick = () => { cyclesClosed.has(key) ? cyclesClosed.delete(key) : cyclesClosed.add(key); again(); };
+    card.appendChild(top);
+    const body = node("div", "cy-body");
+    // steps and notes, merged into the order they happened
+    const events = [...c.steps.map(s => ({ t: s.t, s })), ...c.notes.map(n => ({ t: n.t, n }))].sort((a, b) => a.t - b.t);
+    events.forEach(({ s, n }) => {
+      if (s) {
+        const r = node("div", "cy-step " + s.status);
+        r.title = `+${(s.t - sel.started).toFixed(2)}s from start`;
+        r.appendChild(node("span", "cy-dot"));
+        r.appendChild(node("span", "cy-clock", clock(s.t)));
+        r.appendChild(node("span", "cy-verb", s.verb));
+        r.appendChild(node("span", "cy-line" + (s.status === "refused" ? " blocked" : ""), s.line));
+        r.appendChild(node("span", "cy-dur-s", s.t_end ? took(s.t_end - s.t) : "…"));
+        body.appendChild(r);
+        if (s.error) body.appendChild(node("div", "cy-err", s.error));
+      } else {
+        const kind = ["say", "confirm", "error"].includes(n.kind) ? n.kind : "info";
+        const r = node("div", "cy-note " + kind);
+        r.appendChild(node("span", "cy-dot"));
+        r.appendChild(node("span", "cy-clock", clock(n.t)));
+        r.appendChild(node("span", "cy-verb", { say: "KIWI", confirm: "ASKED", error: "ERROR" }[kind] || "NOTE"));
+        r.appendChild(node("span", "cy-line", n.text + (n.answer ? "  → " + n.answer : "")));
+        r.appendChild(node("span", "cy-dur-s", ""));
+        body.appendChild(r);
+      }
+    });
+    if (!events.length) body.appendChild(node("div", "cy-foot", "Waiting for the brain…"));
+    card.appendChild(body);
+    return card;
   }
   function renderHistory(box) {
     const s = node("input"); s.placeholder = "Search past conversations…"; s.className = ""; s.style.cssText = "border-radius:99px;background:rgba(0,0,0,.45);border:1px solid var(--emerald);padding:9px 14px;color:var(--text);outline:0;font:inherit";

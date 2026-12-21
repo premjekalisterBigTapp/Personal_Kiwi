@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, field
 KEEP_TASKS = 8
 REFUSED_MARK = "blocked list"  # privacy.refusal's wording when a window is on the user's list
 
-_lock = threading.Lock()
+_lock = threading.RLock()  # re-entrant: _current() may start a cycle while a step is being recorded
 _recent: deque["Trace"] = deque(maxlen=KEEP_TASKS)
 _ids = itertools.count(1)
 
@@ -96,7 +96,7 @@ class Trace:
                 step.status = "ok"
             elif error and REFUSED_MARK in error:
                 step.status = "refused"
-            elif error and error.endswith("stopped by the user") or error == "interrupted by the user":
+            elif error and (error.endswith("stopped by the user") or error == "interrupted by the user"):
                 step.status = "stopped"
             else:
                 step.status = "failed"

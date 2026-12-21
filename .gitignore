@@ -7,3 +7,8 @@ __pycache__/
 runs/
 data/
 mcp.json
+
+# Google OAuth client secrets (never commit)
+G-OAuth/
+client_secret*.json
+gcp-oauth.keys.json

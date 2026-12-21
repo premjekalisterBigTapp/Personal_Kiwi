@@ -94,3 +94,13 @@ tests/          run with: .venv\Scripts\python -m pip install -e .[dev,voice]  t
 ## License
 
 MIT. See [LICENSE](LICENSE); Freefall's copyright notice is retained.
+
+## Cheaper everyday requests
+
+- **No AI:** "scroll down", "new tab", "open calculator", "click Refresh", `type "Regards"`. Anything that could send, delete or pay still goes through the planner and asks first.
+- **Per-app notes:** say "note for Excel: dates are dd-mm-yyyy". Kiwi uses it only while Excel is in front. "my app notes" lists them.
+- **Stricter mode:** `KIWI_ASK=every` in `.env` asks before every click and keystroke.
+
+## Excel
+
+Say what you want: "how much does each party owe in ledger.xlsx", "add a total row and a chart to the sales spreadsheet", "make a new spreadsheet of monthly costs". Kiwi shows the changes and waits for your yes (in Preview she only lists them). "undo the last excel change" puts the file back. The workbook's contents go to OpenAI, so she asks for permission first.

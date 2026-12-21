@@ -81,14 +81,18 @@ def prices() -> dict:
         return {}
 
 
-def cost(model: str, input_tokens: int, cached: int, output_tokens: int, table: dict | None = None) -> float | None:
+def cost(model: str, input_tokens: int, cached: int, output_tokens: int, table: dict | None = None,
+         written: int = 0) -> float | None:
     """US dollars, or None when prices.json has no price for this model."""
     p = (table if table is not None else prices()).get(model)
     if not isinstance(p, dict) or "input" not in p or "output" not in p:
         return None
     cached_price = p.get("cached_input", p["input"])
-    fresh = max(0, input_tokens - cached)
-    return (fresh * p["input"] + cached * cached_price + output_tokens * p["output"]) / 1_000_000
+    # Some models charge more for the tokens they put into the prompt cache.
+    written = min(written, max(0, input_tokens - cached))
+    fresh = max(0, input_tokens - cached - written)
+    return (fresh * p["input"] + cached * cached_price + written * p.get("cache_write", p["input"])
+            + output_tokens * p["output"]) / 1_000_000
 
 
 def record(op: str, model: str, usage: dict | None, latency_ms: float, ok: bool, task: str | None = None) -> None:
@@ -96,8 +100,10 @@ def record(op: str, model: str, usage: dict | None, latency_ms: float, ok: bool,
     usage = usage or {}
     tin = int(usage.get("input_tokens") or 0)
     tout = int(usage.get("output_tokens") or 0)
-    cached = int((usage.get("input_tokens_details") or {}).get("cached_tokens") or 0)
-    price = cost(model, tin, cached, tout) if usage else None
+    details = usage.get("input_tokens_details") or {}
+    cached = int(details.get("cached_tokens") or 0)
+    written = int(details.get("cache_write_tokens") or 0)
+    price = cost(model, tin, cached, tout, written=written) if usage else None
     task = task if task is not None else (current_task.get() or os.environ.get("KIWI_TASK_ID", ""))
     try:
         with closing(_db()) as db, db:

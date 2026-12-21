@@ -38,7 +38,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 freefall = ["tested_models.json", "update_keys.json"]
-kiwi = ["ui/*.html", "ui/*.ico", "ui/*.jpg"]
+kiwi = ["ui/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

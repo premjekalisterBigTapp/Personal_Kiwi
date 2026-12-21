@@ -18,12 +18,12 @@ launch: LinkedIn / hiring managers (user's goal: a 15-20 LPA AI role); Indian IT
 
 ## 2. The user and how to work with them
 
-- Owner of the folder `d:\PremJeKalister\Projects_Personal\FreeFall` (Freefall clone; Kiwi lives in `Kiwi/`).
+- Owner of the folder `d:\PremJeKalister\Projects_Personal\AGI` (Kiwi lives in `AGI\Kiwi`, i.e. `Kiwi/`; the Freefall clone is `AGI\FreeFall`).
 - Not deeply technical in places: explain in plain words, short sentences, no jargon without a gloss.
 - When they say **"plan first / tell me first / answer first"**: stop after the plan or answer and wait.
 - Otherwise build end to end and **test for real** (real app, real models, real mouse where safe). They value proof.
 - Kiwi addresses the user as **"Sir"**. Spoken persona: witty, light left-wing/communist slang ("seize the means",
-  "five-year plan", "proletariat"), Doctor Doom aesthetics, female (face: `src/kiwi/ui/kiwi-face.jpg`). The persona
+  "five-year plan", "proletariat"), Doctor Doom aesthetics, female (the agent shows its name, Kiwi, not a face). The persona
   never appears in work output (documents, typed text, emails, queries) and never causes a refusal.
 - Real screen tests take over their mouse: warn them ("hands off for ~N seconds") before running one.
 - Never print or commit the API key (`Kiwi/.env`). The GitHub repo is **public**.
@@ -33,7 +33,8 @@ launch: LinkedIn / hiring managers (user's goal: a 15-20 LPA AI role); Indian IT
 ```
 Kiwi.bat                         # first run installs .venv; later runs start Kiwi (one window only)
 Kiwi.bat --replace               # restart: closes the running Kiwi, opens the new one
-.venv\Scripts\python -m pytest   # 179 tests, ~95 s, offline (fake models, fake input)
+.venv\Scripts\python -m pytest   # 258 tests, ~2 min, offline (fake models, fake input)
+.venv\Scripts\python scripts\scorecard.py [--live]   # what needs no AI; --live measures the planner on drawn screens
 ```
 - Python 3.11 venv in `Kiwi/.venv`. Bumping the marker name in `Kiwi.bat` (`.kiwi-ready-N`) forces a reinstall.
 - `.env` (gitignored) holds `OPENAI_API_KEY` and settings; `.env.example` documents them. Settings are read fresh.
@@ -45,6 +46,31 @@ Kiwi.bat --replace               # restart: closes the running Kiwi, opens the n
   `Co-Authored-By: Claude ...` per the session reminder. Before committing, check no `.env`, `data/`, `.db`,
   `mcp.json` is staged and the key is not in any tracked file (done every commit so far).
 
+## 3a. What is there now (snapshot 2026-12-18)
+
+**Talk to it:** typed; Ctrl+Space or the mic button (speech to text); "Hey Kiwi" (off by default); spoken replies.
+**Screen work:** Preview (says) and Act (does). Real control names from Windows UI Automation, multi-monitor, Esc twice
+or the Stop button, change course while it works, stuck mode, risky-action confirm, blocked apps, `open` apps/folders/links.
+**No AI needed:** shortcuts (scroll, safe keys, open, type, click by name), reminders, calendar (read-only), file
+search, remember/forget, per-app notes, scheduling phrases.
+**Roles and documents:** 4 roles, 6 skills (list below), answers with sources and code-checked figures, new
+.docx/.pptx/.xlsx drafts, Review (approve / revise / reject), feedback becomes lessons, scheduled tasks.
+**Routines:** learn once with AI, replay with none, per spreadsheet row, self-heal with approval.
+**Connectors (MCP):** on: `files` (outputs folder only), `learn` (Microsoft Learn), `gmail`. Off: `fetch`, `excel`.
+**Workspace tabs:** Review, Tasks, Routines, Knowledge, Cycles (flowchart of each task, every step time-stamped),
+LLMOps (calls, tokens, cost), History.
+**Control:** permission per kind before anything goes to an AI, daily call limit, `KIWI_ASK=every`, one Kiwi at a time.
+
+**Excel from chat:** ask about or change any .xlsx/.xlsm (named, matched by words, or open in Excel): answers with
+code-calculated figures; formulas, formatting, sort, filter, chart, sheets, dropdowns, duplicates; new workbooks.
+Changes are listed and approved first, applied all-or-nothing, with one backup ("undo the last excel change").
+Needs the `documents` permission.
+**Not built:** pivot tables and macros from the file (handed to screen control), editing existing Word/PowerPoint in place, audit-trail export, Google Meet voice, mobile companion,
+Claude bridge, live video, SAP adapter, installer. **Not tried for real:** see section 8.
+
+**Working tree:** nothing since commit `be2ef37` is committed (cycles, connectors, UI changes, removed face/icon,
+cost work; `Logo/`, `scripts/` and new files are untracked). Never pushed.
+
 ## 4. Architecture
 
 Two processes. The **app** (`python -m kiwi`, pywebview/WebView2 window) and the **brain** (`freefall.cli serve`
@@ -52,8 +78,10 @@ child process on loopback, started by `src/kiwi/brain.py`, owner-token HMAC hand
 (screenshot → command lines like `click X Y`, `type "..."`, `open "..."`) and runs Freefall's safety gate.
 
 Request flow (`app.submit` → `_work`):
-1. Local, no model: `memory_command` (remember/forget), `Assistant.answer` (reminders, calendar, file find),
+1. Local, no model: `appnotes.command` ("note for Excel: ..."), `memory_command` (remember/forget), `Assistant.answer` (reminders, calendar, file find),
    schedule phrases ("every Monday at 10 ...").
+   Then `shortcuts.parse`: whole-sentence requests (scroll, safe keys, `open X`, `type "..."`, `click <name>`) run
+   with no AI. Nothing that can send, delete, pay or submit is a shortcut; those keep going to the planner and gate.
 2. `Suite.decide(text, last_role)` → **(role, route, skill)**. Rules first (skill triggers + role keywords +
    whether the role's own documents match), one fast call (`gpt-6-luna`, effort low) only if unclear. Short
    follow-ups keep the last role; General is never sticky. No role picker in the UI (user's request).
@@ -76,10 +104,14 @@ Request flow (`app.submit` → `_work`):
 | `controls.py` | Windows UI Automation: list controls for the planner, control at point, focus, find again, bring window forward |
 | `mcp_client.py` | MCP client (stdio servers from `mcp.json`); tools to the model; approval for tools that change things |
 | `llm.py` | Responses API calls (structured JSON, tool loop) with usage logging |
-| `excel.py` | Direct Excel control on workbook files: read ranges, write cells and formulas, sort (refuses if it would break formulas), filter, charts. Writes go to a copy, then replace the original; the previous version is kept as `*.kiwi-backup.xlsx`. Verified against real Excel. Not yet: driving the workbook that is open in Excel (COM). |
+| `excel.py` | Direct Excel control on workbook files: read ranges, write cells and formulas, sort (refuses if it would break formulas), filter, charts. Writes go to a copy, then replace the original; the previous version is kept as `*.kiwi-backup.xlsx`. Verified against real Excel. A workbook open in Excel is closed, changed and reopened (unsaved changes are never discarded). |
+| `excelwork.py`, `excelops.py` | Chat request -> find workbook -> model reads it and proposes operations -> owner approves -> applied. Model never runs code; outward-reaching formulas are refused; rows/columns are not moved under formulas. |
 | `usage.py` | Daily call cap, per-call log (tokens, cached, cost from `prices.json`, latency), summaries for the Usage/LLMOps page |
 | `history.py` | Chat history + "remember that" facts; small context window sent to models |
 | `assistant.py` | Reminders, iCal calendar (read-only), file finder: no model |
+| `consent.py` | Permission per kind (`screen`, `documents`, `claude`) before anything goes to an AI |
+| `cycles.py` | Records each turn of a task for the Cycles tab (last 8 tasks, in memory) |
+| `shortcuts.py`, `appnotes.py` | No-AI requests; notes used only while that app is in front |
 | `privacy.py` | `KIWI_BLOCKED_APPS`: blacks out blocked windows in screenshots, refuses input to them |
 | `stuck.py` | Stuck detection (repeat, failures, unchanged screen, model says STUCK) → stronger model with full-res screenshot → ask the user |
 | `speak.py`, `voice.py`, `wake.py`, `hotkey.py` | TTS (gpt-4o-mini-tts, cached stock lines), STT, "Hey Kiwi" (Vosk, off by default), Ctrl+Space |
@@ -88,7 +120,9 @@ Request flow (`app.submit` → `_work`):
 Changes made inside vendored Freefall (`src/freefall/`): Kiwi persona + Windows `open` lines in `brain/prompt.py`;
 `MAX_REPLANS = 0` in `brain/loop.py` (a playing video caused endless replans, and each check cost a screenshot call);
 `live_hints` hook for the controls list; `kiwi_controls` in `server/session.py`; `USAGE_HOOK` in
-`providers/openai_responses.py`; `decide/openai_decisions_hook.py`.
+`providers/openai_responses.py`; `decide/openai_decisions_hook.py`; `MAX_EMPTY_TURNS = 2` (status `no_commands`)
+in `brain/loop.py` and `server/session.py`; `kiwi_app` in `server/session.py` (picks per-app notes);
+`prompt_cache_key` in `providers/openai_responses.py`.
 
 ### Roles and skills (folders, editable)
 - Roles: `general`, `rm-companion`, `credit-analyst`, `bid-manager`. Frontmatter: name, title, description,
@@ -158,15 +192,21 @@ Changes made inside vendored Freefall (`src/freefall/`): Kiwi persona + Windows 
 
 ## 8. Known issues / pending
 
-- **`prices.json` was overwritten** by another session with test data (`{"m": ...}`), so `gpt-6-luna` is unpriced;
-  `gpt-6.1-terra` was never priced. Restore and add real prices (left uncommitted on purpose for the user).
+- **`prices.json`**: `gpt-6-luna` and `gpt-6.1-terra` priced, with cached and cache-write rates, from third-party
+  price lists (2026-12-18). Check them against openai.com/api/pricing.
 - Another Claude session ("Local Whisper and SLM cost comparison") added an **LLMOps tab** (`app._llmops`,
   `usage.daily/recent`, styles in `index.html`); committed together with the intent-routing change.
-- GitHub push pending (user sign-in). Gmail MCP not configured (needs the user's choice of server + Google OAuth).
+- GitHub push pending (user sign-in). Gmail is connected: agent account, read / draft / send (no delete or label rights), one-time OAuth client in `G-OAuth/` (git-ignored) and tokens in `~/.gmail-mcp/`. Audit log: `data/gmail-audit.jsonl`. The consent screen must stay "In production", or sign-in expires every 7 days.
+- Connectors list (MCP servers from `mcp.json`, incl. disabled ones) sits at the bottom of the Knowledge tab.
 - Persona slang appears in screen-task replies even in business roles ("Solidarity!"); consider per-role persona.
 - "Hey Kiwi" deliberately off (user doesn't want an always-on mic yet).
-- Cost levers not yet built: prompt caching (keep static prompt prefix stable), screenshot size 1280 → ~1024 or
-  window crop, local STT/TTS.
+- Cost/quality work (2026-12-18): shortcuts, app notes, `KIWI_ASK=every`, screenshots 1024 px (was 1280),
+  `KIWI_SCREEN_CROP=window` (off, unmeasured), cache key and cache pricing, stop after 2 turns with no command.
+  Scorecard on drawn screens, gpt-6.1-terra: 1024 px hit 54/54; 768 px had no misses in the first run and some in later runs; control list with
+  no picture hit 36/36. Drawn screens are easy: confirm on real apps.
+- Not built: live video, text-only planning in the brain (real control lists are cut at 70 and can miss things),
+  local STT (needs the owner's permission).
+- Not yet tried on the real screen: shortcuts (focus after the window hides), app notes, KIWI_ASK dialogs.
 
 ## 8a. Owner decisions (Dec 2026, recorded verbatim in intent)
 
@@ -186,7 +226,7 @@ Changes made inside vendored Freefall (`src/freefall/`): Kiwi persona + Windows 
 
 1. Demo package for LinkedIn: fictional banking dataset in `demo/`, 90-second video (routine ₹0 replay + credit memo
    with citations + self-heal), README with architecture diagram, post draft. Credit Freefall clearly.
-2. Eval suite ("Kiwi Scorecard"): 20 replayable tasks per role, success rate, cost per task, before/after numbers.
+2. Eval suite ("Kiwi Scorecard"; a first version is `scripts/scorecard.py`, clicks and shortcuts only): 20 replayable tasks per role, success rate, cost per task, before/after numbers.
 3. Audit trail export per document (sources used, figures verified, who approved when): strong for banks.
 4. SAP: SAP GUI Scripting adapter for routines (deterministic, needs scripting enabled by admin); Fiori via browser;
    S/4HANA OData exposed as an MCP server. Use cases: MIRO/FB60 invoice posting, ME21N POs, vendor master,
@@ -197,7 +237,7 @@ Changes made inside vendored Freefall (`src/freefall/`): Kiwi persona + Windows 
 6. Role builder: describe a business area + drop documents → Kiwi drafts ROLE.md/skills for approval.
 7. Team deployment: shared brain on the client's Azure OpenAI (India region) or on-prem model; per-user roles/permissions.
 8. Notifications/hand-off: review-ready and task results to Teams/email (via MCP, approval-gated).
-9. Cost: prompt caching, smaller frames, local STT/TTS, text router; then re-measure on the scorecard.
+9. Cost: local STT/TTS (needs permission), text router (prompt caching and smaller frames are done).
 10. Packaging: signed installer, auto-update, landing page.
 
 ## 10. Research summaries (from five sub-agents, Dec 2026)

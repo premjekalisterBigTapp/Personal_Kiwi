@@ -20,9 +20,11 @@
     background: conic-gradient(var(--emerald), #0b5e38, var(--gold), #0b5e38, var(--emerald));
     animation: spin 12s linear infinite;
   }
-  .orb img {
-    position: relative; display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover;
-    box-shadow: 0 0 calc(6px + var(--level) * 22px) var(--emerald); pointer-events: none;
+  .orb .wordmark {
+    position: relative; display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%;
+    background: rgba(4,7,6,.94); font: 600 12px "Segoe UI", system-ui, sans-serif; letter-spacing: .08em; color: var(--text);
+    text-shadow: 0 0 calc(4px + var(--level) * 14px) var(--emerald); pointer-events: none;
+    box-shadow: 0 0 calc(6px + var(--level) * 22px) var(--emerald);
   }
   body.working .orb::before { animation-duration: 1.8s; }
   body.listening .orb::before, body.speaking .orb::before { animation-duration: 3.5s; }
@@ -56,7 +58,7 @@
 </head>
 <body class="pywebview-drag-region">
   <div class="top">
-    <div class="orb"><img src="kiwi-face.jpg" alt="Kiwi" draggable="false"></div>
+    <div class="orb"><span class="wordmark">Kiwi</span></div>
     <div class="words">
       <div class="name">KIWI</div>
       <div class="status" id="status">Awaiting you, Sir</div>

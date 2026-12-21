@@ -187,6 +187,8 @@ def failure_message(result) -> str:
         text = f"Stopped after {result.turns} {unit} without finishing"
     elif result.status == "timeout":
         text = "Task exceeded its time limit"
+    elif result.status == "no_commands":  # Kiwi: MAX_EMPTY_TURNS
+        text = "Stopped: " + str(result.error)
     elif result.status == "stuck":
         # The repeat guard's reason quotes the repeated lines, which can hold
         # text the model typed: never echoed to the overlay, History or log.
@@ -735,6 +737,10 @@ class Session:
                 await self.start(d["text"], user=not replay)
             case "client.state":
                 controls = d.pop("kiwi_controls", None)
+                # Kiwi: the app in front, only to pick its per-app notes.
+                front = d.pop("kiwi_app", None)
+                if isinstance(front, str):
+                    self.kiwi_app = front[:256]
                 if isinstance(controls, list):
                     self.kiwi_controls = [c[:120] for c in controls[:80] if isinstance(c, str)]
                 held = d.get("held", [])
@@ -947,6 +953,7 @@ class Session:
             b.hints.append("Client state (untrusted): " + json.dumps(state_hint)[:1024])
         if planning and not guide:
             b.live_hints = self.kiwi_controls_hint
+            b.notes_app = lambda: getattr(self, "kiwi_app", "") or None
         if planning and self.memory:
             hint = memory_hint(self.memory)
             b.hints.append(hint)

@@ -30,12 +30,12 @@ from freefall.commands import Command, parse_line
 from freefall.safety.killswitch import KillSwitch
 from freefall.server import OWNER_APP_ROLE, OWNER_BRAIN_ROLE, owner_proof
 
-from . import consent, controls, cycles, launcher, privacy, routines, stuck
+from . import config, consent, controls, cycles, launcher, privacy, routines, stuck
 
 PREVIEW = "dry-run"
 ACT = "drive"
 
-MAX_EDGE = 1280
+MAX_EDGE = 1024  # scripts/scorecard.py: same hits as 1280 with fewer tokens; 768 started to miss
 FRAME_EVERY_S = 0.5
 KEEP_FRAMES = 32
 # One character per SendInput call: Chrome's address bar and Windows 11
@@ -100,20 +100,45 @@ def front_window_rect() -> tuple[int, int, int, int] | None:
     return r.left, r.top, r.right, r.bottom
 
 
+def crop_to(rect: tuple[int, int, int, int] | None, mon: dict) -> tuple[int, int, int, int] | None:
+    """The part of this monitor the front window covers, as (left, top, right, bottom)
+    in screen pixels. None when there is too little of it to be worth cropping."""
+    if rect is None:
+        return None
+    box = (max(rect[0], mon["left"]), max(rect[1], mon["top"]),
+           min(rect[2], mon["left"] + mon["width"]), min(rect[3], mon["top"] + mon["height"]))
+    if box[2] - box[0] < 400 or box[3] - box[1] < 300:
+        return None
+    return box
+
+
+def max_edge() -> int:
+    try:
+        return min(2560, max(640, int(config.value("KIWI_SCREEN_EDGE", str(MAX_EDGE)))))
+    except ValueError:
+        return MAX_EDGE
+
+
 def grab_screen() -> Shot:
     """A screenshot of the monitor the user is working on: the one with the front window."""
     import mss
     from PIL import Image
 
     with mss.MSS() as sct:
-        mon = pick_monitor(front_window_rect(), sct.monitors[1:])
+        front = front_window_rect()
+        mon = pick_monitor(front, sct.monitors[1:])
         before = privacy.snapshot()
         raw = sct.grab(mon)
     img = privacy.protect(Image.frombytes("RGB", raw.size, raw.rgb), (mon["left"], mon["top"]), before)
-    img.thumbnail((MAX_EDGE, MAX_EDGE))
+    left, top, width, height = mon["left"], mon["top"], mon["width"], mon["height"]
+    if config.value("KIWI_SCREEN_CROP", "") == "window" and (box := crop_to(front, mon)):
+        img = img.crop((box[0] - left, box[1] - top, box[2] - left, box[3] - top))
+        left, top, width, height = box[0], box[1], box[2] - box[0], box[3] - box[1]
+    edge = max_edge()
+    img.thumbnail((edge, edge))
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=70)
-    return Shot(buf.getvalue(), img.width, img.height, mon["left"], mon["top"], mon["width"], mon["height"])
+    return Shot(buf.getvalue(), img.width, img.height, left, top, width, height)
 
 
 class TaskRunner:
@@ -143,7 +168,9 @@ class TaskRunner:
         read_controls: Callable[[], list] = lambda: [],
         describe_point: Callable[[float, float], dict | None] = lambda x, y: None,
         describe_focus: Callable[[], dict | None] = lambda: None,
+        front_app: Callable[[], str] = lambda: "",
     ):
+        self.front_app = front_app
         # Routines: what each successful step did, and the control it used (None: could not tell).
         self.describe_point, self.describe_focus = describe_point, describe_focus
         self.recorded: list[dict | None] = []
@@ -285,6 +312,8 @@ class TaskRunner:
             return result(True, via="dry-run", planned=[wire["line"]])
         if wire.get("mode", ACT) != ACT:
             return result(False, "bad_command: the brain sent this line for another mode")
+        if not await self._allowed(cmd, None):
+            return result(False, "bad_command: the owner said no")
         self.say("step", wire["line"])
         try:
             opened = await asyncio.to_thread(self.launch, cmd.args["text"])
@@ -295,6 +324,32 @@ class TaskRunner:
         self.settle_until = time.monotonic() + OPEN_SETTLE_S
         self.recorded.append(routines.recorded_step(wire["line"], cmd, None, None))
         return result(True, via="noop", opened_app=opened)
+
+    async def _allowed(self, cmd: Command, target: dict | None) -> bool:
+        """KIWI_ASK=every: nothing is clicked, typed or opened without a yes."""
+        if config.value("KIWI_ASK", "").strip().lower() != "every":
+            return True
+        if cmd.verb not in {"click", "double", "drag", "type", "press", "hold", "open"}:
+            return True
+        name = (target or {}).get("name")
+        what = {"click": "click", "double": "double-click", "drag": "drag"}.get(cmd.verb, cmd.verb)
+        if cmd.verb in {"type", "open"}:
+            what += f" '{cmd.args['text'][:200]}'"
+        elif cmd.verb in {"press", "hold"}:
+            what += " " + "+".join(cmd.args.get("keys") or [str(cmd.args.get("key", ""))])
+        elif name:
+            what += f" '{name}'"
+        # The click on Allow is the owner answering, not the owner taking over.
+        was, self.running = self.running, None
+        try:
+            approved = await self.confirm(f"Allow me to {what}?", 60)
+        finally:
+            self.running = was
+        self.interrupted.clear()
+        if not approved:
+            self.denied = True
+            self.end("denied")
+        return bool(approved)
 
     async def _post(self, cmd: Command, mapping: Mapping | None) -> str | None:
         ex = self.executor
@@ -315,6 +370,8 @@ class TaskRunner:
                 target = await asyncio.to_thread(self.describe_point, *first)
         elif cmd.verb in {"type", "press"}:
             focus = await asyncio.to_thread(self.describe_focus)
+        if not await self._allowed(cmd, target):
+            return "the owner said no"
         if cmd.verb in POINTER_VERBS:
             points = [(e.x, e.y) for e in events if e.x is not None and e.y is not None]
             if points:
@@ -425,14 +482,16 @@ class TaskRunner:
             await asyncio.sleep(FRAME_EVERY_S)
 
     async def controls_loop(self) -> None:
-        sent: list[str] | None = None
+        sent: tuple[list[str], str] | None = None
         while not self.finished.is_set():
             found = await asyncio.to_thread(self.read_controls)
+            app = await asyncio.to_thread(self.front_app)
             shot = next(reversed(self.frames.values()), None)
             listed = controls.lines(found, shot) if shot else []
-            if listed != sent and (listed or sent):
-                sent = listed
-                await self.send("client.state", {"held": [], "pointer": {"x": 0, "y": 0}, "kiwi_controls": listed})
+            if (listed, app) != sent and (listed or app or sent):
+                sent = (listed, app)
+                await self.send("client.state", {"held": [], "pointer": {"x": 0, "y": 0},
+                                                 "kiwi_controls": listed, "kiwi_app": app})
             await asyncio.sleep(1.0)
 
     async def handle(self, msg: dict) -> None:
@@ -466,7 +525,7 @@ class TaskRunner:
                 self.say("kiwi", text)
         elif kind == "error":
             message = d.get("message", "Something went wrong")
-            if d.get("code") in {"max_turns", "timeout"}:
+            if d.get("code") in {"max_turns", "timeout", "no_commands"}:
                 # Not a failure of anything: the task went nowhere. Stuck mode takes it.
                 self.record("limit", message=message)
                 return

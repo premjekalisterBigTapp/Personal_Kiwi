@@ -60,7 +60,8 @@ class Connectors:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
-    def servers(self) -> dict:
+    def all_servers(self) -> dict:
+        """Every server in mcp.json, enabled or not."""
         try:
             data = json.loads(self.config.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -68,7 +69,10 @@ class Connectors:
         except ValueError as exc:
             self.errors["mcp.json"] = f"not valid JSON: {exc}"
             return {}
-        return {k: v for k, v in (data.get("servers") or {}).items() if isinstance(v, dict) and v.get("enabled", True)}
+        return {k: v for k, v in (data.get("servers") or {}).items() if isinstance(v, dict)}
+
+    def servers(self) -> dict:
+        return {k: v for k, v in self.all_servers().items() if v.get("enabled", True)}
 
     async def _serve(self, name: str, spec: dict) -> None:
         from mcp import ClientSession, StdioServerParameters
@@ -135,8 +139,21 @@ class Connectors:
         return ("Tool reported an error: " if result.isError else "") + out
 
     def status(self) -> list[dict]:
+        """One row per server in mcp.json: whether it is on, running, its tools, and any error."""
         out = []
-        for name in self.servers():
-            n = sum(1 for v in self.tools.values() if v[0] == name)
-            out.append({"server": name, "running": name in self.sessions, "tools": n, "error": self.errors.get(name, "")})
+        for name, spec in self.all_servers().items():
+            names = sorted(v[1] for v in self.tools.values() if v[0] == name)
+            out.append({
+                "server": name,
+                "enabled": bool(spec.get("enabled", True)),
+                "running": name in self.sessions,
+                "tools": len(names),
+                "names": names,
+                "error": self.errors.get(name, ""),
+                "roles": [str(r) for r in spec.get("roles") or []],
+                "note": str(spec.get("_note", ""))[:240],
+            })
+        if "mcp.json" in self.errors:
+            out.append({"server": "mcp.json", "enabled": True, "running": False, "tools": 0, "names": [],
+                        "error": self.errors["mcp.json"], "roles": [], "note": ""})
         return out

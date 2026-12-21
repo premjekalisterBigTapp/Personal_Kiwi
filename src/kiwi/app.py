@@ -22,10 +22,12 @@ import webview
 
 from freefall._win32 import ensure_dpi_aware
 from freefall.act.interrupt import UserInputMonitor
+from freefall.act.mapping import Mapping
 from freefall.act.windows import WindowsBackend
+from freefall.commands import parse_line
 from freefall.safety.killswitch import KillSwitch
 
-from . import config, consent, controls, cycles, launcher, privacy, routines, single, speak, stuck, suite, usage, voice, wake
+from . import appnotes, config, consent, controls, cycles, excel, excelwork, launcher, llm, privacy, routines, shortcuts, single, speak, stuck, suite, usage, voice, wake
 from .assistant import Assistant
 from .mcp_client import Connectors
 from .history import History, memory_command
@@ -286,6 +288,9 @@ class Api:
     def ask_reply(self, text):
         self._app.resolve(str(text or "").strip() or None)
 
+    def stop(self):
+        self._app._stop()
+
 
 class App:
     def __init__(self):
@@ -374,12 +379,6 @@ class App:
         )
         # Kiwi's own window is left out of the screenshots that go to the model.
         self.u32.SetWindowDisplayAffinity(hwnd, 0x11)
-        try:
-            from System.Drawing import Icon  # .NET, loaded by pywebview
-
-            self.window.native.Icon = Icon(str(UI_FILE.with_name("kiwi.ico")))
-        except Exception:
-            pass  # the default icon is fine
 
     def js(self, call: str, *args) -> None:
         self._js(self.window, call, args)
@@ -594,6 +593,8 @@ class App:
                     "permissions": consent.status(),
                     "folders": knowledge.folders(role), "documents": knowledge.documents(role),
                     "lessons": suite.all_lessons(role), "connectors": self.connectors.status()}
+        if tab == "connectors":
+            return self.connectors.status()
         if tab == "llmops":
             return self._llmops()
         if tab == "cycles":
@@ -829,7 +830,8 @@ class App:
         self.memory = self.history.context()  # before this request is added to it
         self.spoke = False
         self.say("you", text)
-        if reply := memory_command(text, self.history) or self.assistant.answer(text) or self._schedule(text):
+        if reply := (appnotes.command(text) or memory_command(text, self.history) or self.assistant.answer(text)
+                     or self._schedule(text)):
             self.busy = False
             self.say("kiwi", reply)
             return
@@ -860,7 +862,7 @@ class App:
             monitor_factory=start_monitor, log_dir=config.DATA_DIR / "runs",
             cursor=cursor_position, before_pointer=self._dodge, on_click=self.ring.pulse, refusal=privacy.refusal,
             memory=self.memory + suite.lessons_block(self.role), read_controls=controls.read,
-            describe_point=controls.at, describe_focus=controls.focused,
+            describe_point=controls.at, describe_focus=controls.focused, front_app=controls.front_app,
         )
         self.runner.history = self.done_so_far
         self.runner.recorded = self.recorded_all
@@ -874,7 +876,84 @@ class App:
         if runner is not None:
             runner.stop("Esc pressed twice")
 
+    def _shortcut_work(self, short: shortcuts.Shortcut, text: str, mode: str) -> bool:
+        """A simple request done with no AI. False: it was not so simple after all."""
+        if short.kind == "open":
+            try:
+                launcher.resolve(short.value)
+            except Exception:
+                return False  # not an app, folder or link: the planner may know what was meant
+        if mode != ACT:
+            self.say("kiwi", f"I'm in Preview, Sir, so I didn't actually do that. In Act I would: {text}.")
+            self.busy = False
+            self.js("state", "idle")
+            return True
+        monitor, handled = None, True
+        try:
+            runner = TaskRunner(url="", token="", mode=ACT, say=self.say, confirm=self.confirm,
+                                backend=WindowsBackend(), cursor=cursor_position, before_pointer=self._dodge,
+                                on_click=self.ring.pulse, refusal=privacy.refusal,
+                                describe_point=controls.at, describe_focus=controls.focused)
+            self.runner = runner
+            monitor = start_monitor(runner.kill, runner.on_user_input, self._stop)
+            if monitor.error:
+                self.say("error", f"I won't act without my stop key: {monitor.error}")
+                return True
+            self.show_pip()  # the window behind Kiwi comes to the front
+            self.ring.start()
+            time.sleep(0.3)
+            runner.running = "shortcut"
+            error = asyncio.run(self._run_shortcut(runner, short))
+            if error == "not found":
+                handled = False
+            elif error:
+                self.say("error", error)
+            else:
+                self.say("kiwi", random.choice(DONE_LINES))
+        except Exception as exc:
+            self.say("error", f"{type(exc).__name__}: {exc}")
+        finally:
+            if monitor is not None:
+                monitor.stop()
+            self.runner = None
+            self.ring.stop()
+            if not self.pinned:
+                self.show_full()
+            if handled:
+                self.busy = False
+                self.js("state", "idle")
+        return handled
+
+    async def _run_shortcut(self, runner: TaskRunner, short: shortcuts.Shortcut) -> str | None:
+        left, top, width, height = virtual_screen()
+        mapping = Mapping(width, height, left, top, width, height)
+        if short.kind == "open":
+            wire = f'open "{short.value}"'
+            res = await runner._open({"line": wire, "cmd_id": "shortcut"}, parse_line(wire),
+                                     lambda ok, error=None, **seen: {"ok": ok, "error": error})
+            return None if res["ok"] else f"I couldn't open {short.value}, Sir: {res['error']}"
+        if controls.front_is_kiwi():
+            return "not found"  # the planner looks first and clicks into the right app
+        if short.kind == "click":
+            found = await asyncio.to_thread(controls.read)
+            target = shortcuts.find_control(short.value, found, controls.MAX_CONTROLS)
+            if target is None:
+                return "not found"
+            line = f"click {target.x - left} {target.y - top}"
+        elif short.kind == "scroll":
+            rect = front_window_rect()
+            if rect is None:
+                return "not found"
+            line = f"scroll {(rect[0] + rect[2]) // 2 - left} {(rect[1] + rect[3]) // 2 - top} 0 {short.dy}"
+        else:
+            line = short.value
+        self.say("step", line)
+        return await runner._post(parse_line(line), mapping)
+
     def _work(self, settings: config.Settings, text: str, mode: str) -> None:
+        short = shortcuts.parse(text)
+        if short is not None and self._shortcut_work(short, text, mode):
+            return
         try:
             role, kind, skill = self.suite.decide(text, self.role)
         except Exception:
@@ -882,6 +961,9 @@ class App:
         self.set_role(role)
         if kind == "routine":
             return self._routine_work(text, mode)
+        # A named document skill (a GST quote, a deck) wins unless the request names a workbook file.
+        if (kind != "document" or excelwork.NAMED.search(text)) and self._excel_work(text, mode):
+            return
         if kind in {"answer", "document"}:
             try:
                 if kind == "document":
@@ -897,6 +979,34 @@ class App:
                 self.js("state", "idle")
             return
         self._screen_work(settings, text, mode)
+
+    def _excel_work(self, text: str, mode: str) -> bool:
+        """Work on a workbook file. False: it was not that after all, carry on."""
+        front = controls.front_app()
+        # Typed into Kiwi, so Kiwi is in front: "sort column B" still means the workbook open in Excel.
+        if controls.front_is_kiwi() and excelwork.IN_EXCEL.search(text) and excelwork.open_workbook():
+            front = "excel"
+        if not excelwork.wants(text, front):
+            return False
+        handled = True
+        token = usage.current_task.set(f"excel: {' '.join(text.split())[:48]}")
+        try:
+            handled = excelwork.run(
+                text, act=mode == ACT, model=suite.text_model(), say=self.say, front=front,
+                confirm=self._confirm_sync, ask=lambda q: asyncio.run(self.ask(q)),
+            )
+        except consent.ConsentRequired as exc:
+            self._ask_permission(exc.kind, text)
+        except (excel.ExcelError, llm.LLMError, usage.LimitReached) as exc:
+            self.say("error", f"{str(exc).rstrip('.')}. Nothing was changed.")
+        except Exception as exc:
+            self.say("error", f"{type(exc).__name__}: {exc}")
+        finally:
+            usage.current_task.reset(token)
+            if handled:
+                self.busy = False
+                self.js("state", "idle")
+        return handled
 
     def _screen_work(self, settings: config.Settings, text: str, mode: str) -> None:
         monitor = None
